@@ -1,60 +1,59 @@
-<div dir="rtl">
-
-<p align="center"><img src="docs/banner.jpg" alt="טיפה: תחזית גשם לשעה הקרובה, לפי מכ&quot;ם" width="100%"></p>
+<p align="center"><img src="docs/banner.jpg" alt="Tipa: rain forecasts for the next hour, from radar" width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/rotemmalky/tipa-engine/actions/workflows/collect.yml"><img src="https://github.com/rotemmalky/tipa-engine/actions/workflows/collect.yml/badge.svg?branch=main" alt="מצב האיסוף"></a>
-  <a href="https://github.com/rotemmalky/tipa-engine/actions/workflows/tests.yml"><img src="https://github.com/rotemmalky/tipa-engine/actions/workflows/tests.yml/badge.svg?branch=main" alt="מצב הבדיקות"></a>
+  <a href="https://github.com/rotemmalky/tipa-engine/actions/workflows/collect.yml"><img src="https://github.com/rotemmalky/tipa-engine/actions/workflows/collect.yml/badge.svg?branch=main" alt="Collection status"></a>
+  <a href="https://github.com/rotemmalky/tipa-engine/actions/workflows/tests.yml"><img src="https://github.com/rotemmalky/tipa-engine/actions/workflows/tests.yml/badge.svg?branch=main" alt="Test status"></a>
   <img src="https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2dd4bf" alt="רישיון MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2dd4bf" alt="MIT license"></a>
 </p>
 
-# טיפה
+<p align="center"><b>English</b> · <a href="README.he.md">עברית</a></p>
 
-**טיפה** היא אפליקציית Android שמטרתה להתריע לפני שמתחיל לרדת גשם במקום שבו אתה נמצא. כאן נמצא הצד שרץ בענן: איסוף תמונות המכ"ם של השירות המטאורולוגי הישראלי, ומנוע שמחשב מהן תחזית לשעה הקרובה.
+# Tipa
 
-הכול רץ על GitHub Actions, בלי שרת לתחזק ובלי מקורות נתונים בתשלום.
+**Tipa** (Hebrew for "drop") is an Android app designed to warn you before rain starts where you are. This repository is its cloud side: it archives the radar images of the Israel Meteorological Service (IMS) and turns them into a forecast for the next hour.
 
-## מצב הפרויקט
+Everything runs on GitHub Actions, with no server to maintain and no paid data sources.
 
-| הרכיב | מה הוא עושה | מצב |
+## Project status
+
+| Component | What it does | Status |
 |---|---|---|
-| **ארכיון המכ"ם** | שומר כל תמונת מכ"ם שמתפרסמת | פעיל |
-| **מנוע התחזית** | סיכוי ועוצמה לכל נקודה, עד 60 דקות קדימה | בפיתוח, ב-branch [`engine`](../../tree/engine) |
-| **אפליקציית Android** | מסך ראשי, מפה והתראות | בפיתוח |
+| **Radar archive** | Saves every radar image that IMS publishes | Running |
+| **Forecast engine** | Chance and intensity of rain for every point, up to 60 minutes ahead | In development, on the [`engine`](../../tree/engine) branch |
+| **Android app** | Home screen, map and alerts | In development |
 
-> **דיוק:** הדיוק של התחזית עוד לא נמדד על מספיק ימי גשם. תוצאות יתפרסמו כאן רק אחרי שיימדדו מול מה שירד בפועל.
+> [!NOTE]
+> Forecast accuracy has not been measured on enough rainy days yet. Results will be published here only once they have been checked against the rain that actually fell.
 
-## איך זה עובד
+## How it works
 
 ```mermaid
 flowchart LR
-    IMS["השירות המטאורולוגי<br/>רשימת תמונות ציבורית"] --> C["איסוף<br/>כל 10 דקות"]
-    C --> V{"התמונה<br/>שלמה?"}
-    V -- כן --> R[("ארכיון<br/>Release לכל יום")]
-    V -- לא --> N["ניסיון נוסף<br/>בהרצה הבאה"]
-    IMS -.-> E["מנוע התחזית<br/>בפיתוח"]
-    E -.-> A["אפליקציית Android<br/>בפיתוח"]
+    IMS["Israel Meteorological Service<br/>public image list"] --> C["Collector<br/>every 10 minutes"]
+    C --> V{"Image<br/>complete?"}
+    V -- yes --> R[("Archive<br/>one release per day")]
+    V -- no --> N["Retry<br/>on the next run"]
+    IMS -.-> E["Forecast engine<br/>in development"]
+    E -.-> A["Android app<br/>in development"]
 ```
 
-השירות המטאורולוגי מציג רק את השעתיים האחרונות, ולכן תמונה שלא נשמרה בזמן אבודה. האיסוף בנוי סביב זה:
+IMS lists only the last two hours of images, so an image that is not saved in time is lost. The collector is built around that limit:
 
-- **השלמה עצמית.** כל הרצה שומרת את כל מה שחסר מהרשימה, ולא רק את התמונה האחרונה. הרצה שהתעכבה או נמחקה מושלמת בזו שאחריה.
-- **בדיקת שלמות.** כל קובץ נבדק עד הסוף לפני השמירה. קובץ קטוע או פגום לא נכנס לארכיון.
-- **זיהוי תקלות.** אם שעה שלמה אין תמונה חדשה, נפתח Issue אחד, והוא נסגר לבד כשהאיסוף חוזר. גם חשד לחור בארכיון נרשם כ-Issue.
+- **Self-healing.** Every run saves everything missing from the list, not just the latest image. A delayed or dropped run is made up by the next one.
+- **Integrity checks.** Every file is checked from start to end before it is stored. Truncated or corrupt files never reach the archive.
+- **Failure detection.** If a full hour passes without a new image, a single issue is opened, and it closes itself once collection resumes. Possible gaps in the archive are recorded as issues too.
 
-## הארכיון
+## The archive
 
-התמונות המקוריות נמצאות ב-[Releases](../../releases), אחד לכל יום לפי שעון ישראל.
+The original images are published under [Releases](../../releases), one release per day in Israel time.
 
-| הקובץ מתחיל ב- | סוג | תדירות | גודל בפיקסלים |
+| File prefix | Type | Interval | Size in pixels |
 |---|---|---|---|
-| `IMSRadar4GIS_` | המכ"ם הרגיל | 5 דקות | 940×940 |
-| `radarComposite_` | המכ"ם המשולב | 10 דקות | 1122×1122 |
+| `IMSRadar4GIS_` | Regular radar | 5 minutes | 940×940 |
+| `radarComposite_` | Combined radar | 10 minutes | 1122×1122 |
 
-מבנה השם:
-
-<div dir="ltr">
+File names follow this pattern:
 
 ```text
 IMSRadar4GIS_202612301025_0__1057718.png
@@ -62,25 +61,18 @@ IMSRadar4GIS_202612301025_0__1057718.png
                 Asia/Jerusalem
 ```
 
-</div>
+> [!TIP]
+> Combined radar files carry a `.gif` extension at the source, but their content is PNG. Detect the type from the content.
 
-> **שים לב:** קובצי המכ"ם המשולב מגיעים מהמקור עם סיומת `gif`, אבל התוכן שלהם הוא PNG. כדאי לזהות את הסוג לפי התוכן.
-
-הורדה של יום שלם, עם [GitHub CLI](https://cli.github.com):
-
-<div dir="ltr">
+To download a full day with the [GitHub CLI](https://cli.github.com):
 
 ```bash
 gh release download radar-2026-12-30 --repo rotemmalky/tipa-engine --dir radar-2026-12-30
 ```
 
-</div>
+## Development
 
-## פיתוח
-
-הארכיון כתוב ב-Python 3.12 ומשתמש רק בספרייה הסטנדרטית.
-
-<div dir="ltr">
+The archive is written in Python 3.12 and uses only the standard library.
 
 ```bash
 git clone https://github.com/rotemmalky/tipa-engine.git
@@ -89,28 +81,22 @@ pip install pytest
 pytest
 ```
 
-</div>
-
-| הנתיב | תוכן |
+| Path | Contents |
 |---|---|
-| [`archive/ims.py`](archive/ims.py) | קריאת הרשימה של השירות המטאורולוגי, הורדה ובדיקת שלמות |
-| [`archive/collect.py`](archive/collect.py) | הרצת איסוף אחת, מההתחלה עד הסוף |
-| [`archive/report.py`](archive/report.py) | דוח רציפות: אילו סריקות חסרות |
-| [`archive/github.py`](archive/github.py) | שמירה ב-Releases ודיווח ב-Issues |
-| [`tests/`](tests) | בדיקות אוטומטיות, רצות על כל שינוי |
+| [`archive/ims.py`](archive/ims.py) | Reads the IMS list, downloads images and checks them |
+| [`archive/collect.py`](archive/collect.py) | One collection run, from start to finish |
+| [`archive/report.py`](archive/report.py) | Continuity report: which scans are missing |
+| [`archive/github.py`](archive/github.py) | Stores images in releases and reports problems as issues |
+| [`tests/`](tests) | Automated tests, run on every push to `main` and every pull request |
 
-## מקור הנתונים
+## Data source
 
-נתוני המכ"ם: [השירות המטאורולוגי הישראלי](https://ims.gov.il). השירות המטאורולוגי אינו אחראי למידע המוצג כאן ואינו צד לפרסומו.
+Radar data: [Israel Meteorological Service](https://ims.gov.il). The IMS is not responsible for the information shown here and is not a party to its publication.
 
-הפרויקט עצמאי ואינו קשור לשירות המטאורולוגי. אין להסתמך עליו לצורכי בטיחות או כתחליף לאזהרות רשמיות.
+This is an independent project, not affiliated with the IMS. Do not rely on it for safety or as a substitute for official warnings.
 
-## רישיון
+## License
 
-הקוד מופץ ברישיון [MIT](LICENSE). הרישיון אינו חל על תמונות המכ"ם, שכפופות ל[תנאי השימוש של השירות המטאורולוגי](https://ims.gov.il/he/termOfuse).
+The code is released under the [MIT License](LICENSE). The license does not cover the radar images, which are subject to the [IMS terms of use](https://ims.gov.il/he/termOfuse).
 
-</div>
-
----
-
-<p align="center">Copyright © 2026 Rotem Malky</p>
+Copyright © 2026 Rotem Malky

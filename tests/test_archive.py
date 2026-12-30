@@ -99,7 +99,7 @@ def test_gap_when_list_does_not_reach_last_image():
     go(gh, FULL)
     later = listing(["202612291300"], ["202612291040"])
     gaps = go(gh, later, NOW + timedelta(hours=2, minutes=20))[2]
-    assert len(gaps) == 1 and "רגיל" in gaps[0]
+    assert len(gaps) == 1 and "regular" in gaps[0]
 
 
 def test_one_issue_while_stuck_and_closed_on_recovery():
