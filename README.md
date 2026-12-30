@@ -47,7 +47,7 @@ IMS lists only the last two hours of images, so an image that is not saved in ti
 
 ## The forecast
 
-The engine measures how the rain moved over the last four images, moves the latest image along that motion, and gives every point a chance and an intensity for each of the next 12 five-minute steps. The job looks for a new image every 30 seconds while it rains and every 2 minutes in dry weather. Each run works for about an hour and then starts the next one.
+The engine measures how the rain moved over the last four images, moves the latest image along that motion, and gives every point a chance and an intensity for each of the next 12 five-minute steps. Each run publishes one forecast and stops.
 
 The files are in the [`live`](../../releases/tag/live) release. Read `latest.json` first; it names the other two.
 
