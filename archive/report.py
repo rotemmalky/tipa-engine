@@ -17,7 +17,7 @@ def main():
     first, last = (t.astimezone(ims.ISRAEL).date() for t in (start, end))
     days = [str(first + timedelta(days=n)) for n in range((last - first).days + 1)]
     gh = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
-    names = [n for _, assets in stored(gh, days).values() for n in assets]
+    names = [n for _, assets in stored(gh, days, clean=False).values() for n in assets]
     total = 0
     for prefix, kind in (("IMSRadar4GIS_", "IMSRadar"), ("radarComposite_", "radar")):
         label, step = ims.KINDS[kind]

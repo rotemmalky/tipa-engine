@@ -14,7 +14,7 @@ def local(t):
     return t.astimezone(ims.ISRAEL).strftime("%d.%m.%Y %H:%M")
 
 
-def stored(gh, days, create=False):
+def stored(gh, days, create=False, clean=True):
     """{day: (release, {asset name: asset})} for the days that have a release."""
     out = {}
     for day in days:
@@ -24,7 +24,7 @@ def stored(gh, days, create=False):
             for a in gh.assets(release["id"]):
                 if a["state"] == "uploaded":
                     assets[a["name"]] = a
-                else:
+                elif clean:
                     gh.delete_asset(a["id"])  # leftover of an upload that was cut off
             out[day] = (release, assets)
     return out

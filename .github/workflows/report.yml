@@ -6,10 +6,7 @@ on:
         description: How many hours back
         default: "48"
 permissions:
-  contents: write # cut-off uploads are removed while listing
-concurrency:
-  group: collect
-  cancel-in-progress: false
+  contents: read
 jobs:
   report:
     runs-on: ubuntu-24.04

@@ -1,27 +1,50 @@
 name: Collect radar
+# GitHub may start scheduled runs late or not at all, so every run works for
+# about an hour and then starts the next one. The schedule only restarts a
+# broken chain. To stop collecting, disable this workflow in the Actions tab.
 on:
   schedule:
-    - cron: "3-59/10 * * * *"
+    - cron: "13,43 * * * *"
   workflow_dispatch:
 permissions:
   contents: write # releases
   issues: write # one issue when the archive is stuck
-  actions: write # keep the schedule enabled
+  actions: write # start the next run, keep the schedule enabled
 concurrency:
   group: collect
   cancel-in-progress: false
 jobs:
   collect:
     runs-on: ubuntu-24.04
-    timeout-minutes: 9
+    timeout-minutes: 80
     env:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 -m archive.collect
       # GitHub turns schedules off after 60 quiet days in a public repository.
       - run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/collect.yml/enable"
-        if: always()
         continue-on-error: true
+      - name: Collect every 10 minutes
+        timeout-minutes: 65
+        run: |
+          failed=0
+          for round in 1 2 3 4 5 6; do
+            next=$((SECONDS + 600))
+            timeout 540 python3 -m archive.collect || failed=1
+            [ "$round" = 6 ] || sleep $((next > SECONDS ? next - SECONDS : 0))
+          done
+          exit $failed
+      - name: Pause after a failure
+        if: failure()
+        run: sleep 300
+      - name: Start the next run
+        if: ${{ !cancelled() }}
+        run: |
+          sleep 240
+          for try in 1 2 3; do
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/collect.yml/dispatches" -f ref=main && exit 0
+            sleep 30
+          done
+          exit 1
