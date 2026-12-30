@@ -23,6 +23,8 @@ jobs:
           persist-credentials: false
       - run: |
           pipx install uv
+          GIT_LFS_SKIP_SMUDGE=1 git clone https://huggingface.co/it4lia/irene ../irene
+          git -C ../irene log -1 --format='revision %H %cs'
           uv venv -p 3.13 .venv
-          uv pip install -p .venv --torch-backend cpu convgru-ensemble
+          uv pip install -p .venv --torch-backend cpu ../irene
           .venv/bin/python lab/speed.py
