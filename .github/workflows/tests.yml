@@ -13,4 +13,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: pipx run pytest==9.0.2 -q
+      - run: |
+          pipx install uv
+          uv venv -q -p 3.12 .venv
+          uv pip install -q -p .venv -r requirements.txt pytest==9.0.2
+          .venv/bin/python -m pytest -q

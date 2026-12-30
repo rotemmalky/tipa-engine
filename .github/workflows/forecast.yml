@@ -1,0 +1,29 @@
+name: תחזית
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [engine]
+    paths: [engine/**, .github/workflows/forecast.yml]
+permissions:
+  contents: write # the "live" release
+# One run at a time. While it rains the next one waits and takes over.
+concurrency:
+  group: forecast
+  cancel-in-progress: false
+jobs:
+  forecast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          pipx install uv
+          uv venv -q -p 3.12 .venv
+          uv pip install -q -p .venv -r requirements.txt
+      - run: .venv/bin/python -m engine.run --minutes ${{ github.event_name == 'push' && 1 || 50 }}
