@@ -82,7 +82,7 @@ def publish(gh, release, files):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--minutes", type=float, default=0, help="keep watching this long while there is rain")
+    p.add_argument("--minutes", type=float, default=0, help="keep watching this long")
     p.add_argument("--out", help="write the files to a folder instead of publishing")
     a = p.parse_args()
     gh = None if a.out else GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
@@ -109,9 +109,10 @@ def main():
             print("failed:", repr(e), flush=True)
             if failures >= 10 or not a.minutes:
                 raise
-        if time.time() >= end or (last and frames[-1].max() < forecast.WET):
+        if time.time() >= end:
             return
-        time.sleep(30)
+        # In dry weather a new picture can wait a little.
+        time.sleep(120 if last and frames[-1].max() < forecast.WET else 30)
 
 
 if __name__ == "__main__":
