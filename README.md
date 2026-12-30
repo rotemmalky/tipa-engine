@@ -106,6 +106,7 @@ python -m engine.run --out out   # one forecast, written to a folder
 | [`archive/github.py`](archive/github.py) | Stores images in releases and reports problems as issues |
 | [`engine/radar.py`](engine/radar.py) | Turns image colors into mm/h, using the official IMS scale |
 | [`engine/forecast.py`](engine/forecast.py) | Motion, chance and intensity for the next hour |
+| [`engine/amount.py`](engine/amount.py) | First intensity correction, from the combined radar |
 | [`engine/run.py`](engine/run.py) | Watches the list and publishes a forecast for every new image |
 | [`lab/`](lab) | Accuracy experiments on the archive |
 | [`tests/`](tests) | Automated tests, run on every push to `main` and every pull request |

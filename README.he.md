@@ -118,6 +118,7 @@ python -m engine.run --out out   # one forecast, written to a folder
 | [`archive/github.py`](archive/github.py) | שמירה ב-Releases ודיווח ב-Issues |
 | [`engine/radar.py`](engine/radar.py) | תרגום צבעי התמונה למ"מ לשעה, לפי הסקאלה הרשמית |
 | [`engine/forecast.py`](engine/forecast.py) | תנועה, סיכוי ועוצמה לשעה הקרובה |
+| [`engine/amount.py`](engine/amount.py) | תיקון ראשון של העוצמה, לפי המכ"ם המשולב |
 | [`engine/run.py`](engine/run.py) | מעקב אחרי הרשימה ופרסום תחזית לכל תמונה חדשה |
 | [`lab/`](lab) | ניסויי דיוק על הארכיון |
 | [`tests/`](tests) | בדיקות אוטומטיות, רצות על כל עדכון של main ועל כל pull request |

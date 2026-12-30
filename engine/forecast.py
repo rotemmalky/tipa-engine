@@ -3,6 +3,7 @@ import cv2
 import numpy as np
 
 from . import radar
+from .amount import correct
 
 STEPS = 12  # of 5 minutes
 WET = 0.1  # mm/h
@@ -70,8 +71,8 @@ def layers(frames):
     # Where rain is likely but the moved picture is dry, use the light rain around it.
     small_mm = np.where((small_p >= 0.4) & (small_mm < WET), WET, small_mm)
     away = out_of_range()
-    grid = np.stack([np.rint(100 * small_p).astype(np.uint8), encode(small_mm)])
+    grid = np.stack([np.rint(100 * small_p).astype(np.uint8), encode(correct(small_mm))])
     grid[..., half(away.astype(np.float32)) > 0.5] = NO_DATA
-    pictures = encode(np.concatenate([frames[-7:], moved]))
+    pictures = encode(correct(np.concatenate([frames[-7:], moved])))
     pictures[:, away] = NO_DATA
     return grid, pictures

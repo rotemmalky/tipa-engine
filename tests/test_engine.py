@@ -10,6 +10,7 @@ pytest.importorskip("pysteps")
 from PIL import Image
 
 from engine import forecast, radar, run
+from engine.amount import correct
 
 
 @pytest.mark.parametrize("mm,colour", [(m, c) for m, c in radar.SCALE])
@@ -47,7 +48,7 @@ def test_layers_mark_unknown_areas_and_keep_the_contract():
     known = grid[0][grid[0] != 255]
     assert known.max() <= 100
     b = int(grid[1, 0, 140, 112])
-    assert 0.1 * 10 ** ((b - 1) / 40) == pytest.approx(8, rel=0.1)
+    assert 0.1 * 10 ** ((b - 1) / 40) == pytest.approx(correct(8.0), rel=0.1)
 
 
 def test_build_writes_latest_last():
@@ -70,3 +71,9 @@ def test_publish_keeps_a_few_old_files():
     gh = Fake()
     run.publish(gh, 1, {"forecast-9": b"", "map-9": b"", "latest.json": b""})
     assert gh.log[-1] == "latest.json" and len(gh.a) == 2 * 5 + 1 and "forecast-5" in gh.a and "forecast-0" not in gh.a
+
+
+def test_correction_keeps_dry_dry_and_never_reverses_the_order():
+    mm = np.array([0, 0.05, 0.1, 0.15, 0.5, 1, 5, 50, 200])
+    out = correct(mm)
+    assert out[0] == 0 and out[1] < 0.1 and (np.diff(out) >= 0).all() and out.max() <= 151
