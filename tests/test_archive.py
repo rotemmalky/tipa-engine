@@ -120,13 +120,21 @@ def test_bad_path_is_rejected_but_others_survive():
     assert (len(images), len(problems)) == (4, 1)
 
 
-def test_image_checks():
-    good = png()
-    ims.check_image(good, "png")
-    ims.check_image(b"GIF89a...\x3b", "gif")
-    for bad, ext in ((good[:-5], "png"), (good.replace(b"xx", b"xy", 1), "png"), (b"<html>", "png"), (b"GIF89a..", "gif")):
-        with pytest.raises(ims.SourceError):
-            ims.check_image(bad, ext)
+GIF = (b"GIF89a" + bytes([1, 0, 1, 0, 0x80, 0, 0]) + bytes(6)  # header, two-colour table
+       + b"\x21\xf9\x04" + bytes(4) + b"\x00"  # extension
+       + b"\x2c" + bytes(9) + b"\x02\x02\x44\x01\x00" + b"\x3b")
+
+
+@pytest.mark.parametrize("data", [png(), GIF, GIF + b"\r\n"])
+def test_complete_images_pass(data):
+    ims.check_image(data)
+
+
+@pytest.mark.parametrize("data", [
+    b"", b"<html>", png()[:-5], png().replace(b"xx", b"xy", 1), GIF[:-1], GIF[:20], GIF[:19] + b"\x3b"])
+def test_broken_images_fail(data):
+    with pytest.raises(ims.SourceError):
+        ims.check_image(data)
 
 
 def test_missing_scans():
