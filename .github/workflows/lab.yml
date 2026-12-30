@@ -6,25 +6,51 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
+  frames:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: python3 lab/probe.py
-  speed:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: |
           pipx install uv
-          GIT_LFS_SKIP_SMUDGE=1 git clone https://huggingface.co/it4lia/irene ../irene
+          uv venv -q -p 3.12 .venv
+          uv pip install -q -p .venv numpy pillow opencv-python-headless scipy pysteps==1.19.1
+          mkdir out
+          .venv/bin/python lab/compare.py fetch out
+          .venv/bin/python lab/compare.py advect out
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: {name: frames, path: out, retention-days: 3}
+  score:
+    needs: frames
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - *code
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: {name: frames, path: out}
+      - run: |
+          pipx install uv
+          GIT_LFS_SKIP_SMUDGE=1 git clone -q https://huggingface.co/it4lia/irene ../irene
           git -C ../irene log -1 --format='revision %H %cs'
-          uv venv -p 3.13 .venv
-          uv pip install -p .venv --torch-backend cpu ../irene
-          .venv/bin/python lab/speed.py
+          uv venv -q -p 3.13 .venv
+          uv pip install -q -p .venv --torch-backend cpu ../irene pillow opencv-python-headless
+          .venv/bin/python lab/compare.py score out ${{ matrix.shard }} 4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: {name: "score-${{ matrix.shard }}", path: "out/score-*.json", retention-days: 3}
+  sum:
+    needs: score
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *code
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: {pattern: "score-*", path: out}
+      - run: pip install -q numpy pillow && python3 lab/compare.py sum out
