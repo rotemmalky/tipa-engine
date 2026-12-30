@@ -1,0 +1,74 @@
+"""The few GitHub REST calls the archive needs. Standard library only."""
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+
+
+class GitHub:
+    def __init__(self, repo, token):
+        self.repo, self.token = repo, token
+
+    def call(self, method, path, body=None, *, base="https://api.github.com", content_type="application/json"):
+        data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
+        req = urllib.request.Request(
+            f"{base}/repos/{self.repo}{path}",
+            data=data,
+            method=method,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "Content-Type": content_type,
+                "User-Agent": "radar-archive/1.0",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=60) as r:
+            raw = r.read()
+        return json.loads(raw) if raw else None
+
+    def release(self, day, create=False):
+        """The release of one day, or None."""
+        tag = f"radar-{day}"
+        try:
+            return self.call("GET", f"/releases/tags/{tag}")
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+        if not create:
+            return None
+        return self.call("POST", "/releases", {
+            "tag_name": tag,
+            "name": f"מכ\"ם {day}",
+            "body": "תמונות מכ\"ם מקוריות. המקור: השירות המטאורולוגי הישראלי (ims.gov.il). "
+                    "השירות המטאורולוגי אינו אחראי למידע ואינו צד לפרסום.",
+            "make_latest": "false",
+        })
+
+    def assets(self, release_id):
+        out, page = [], 1
+        while True:
+            batch = self.call("GET", f"/releases/{release_id}/assets?per_page=100&page={page}")
+            out += batch
+            if len(batch) < 100:
+                return out
+            page += 1
+
+    def delete_asset(self, asset_id):
+        self.call("DELETE", f"/releases/assets/{asset_id}")
+
+    def upload(self, release_id, name, label, data):
+        query = urllib.parse.urlencode({"name": name, "label": label})
+        kind = "image/png" if name.endswith(".png") else "image/gif"
+        self.call("POST", f"/releases/{release_id}/assets?{query}", data,
+                  base="https://uploads.github.com", content_type=kind)
+
+    def open_issues(self, label):
+        return self.call("GET", f"/issues?state=open&labels={label}&per_page=100")
+
+    def open_issue(self, title, body, label):
+        self.call("POST", "/issues", {"title": title, "body": body, "labels": [label]})
+
+    def close_issue(self, number, comment):
+        self.call("POST", f"/issues/{number}/comments", {"body": comment})
+        self.call("PATCH", f"/issues/{number}", {"state": "closed"})

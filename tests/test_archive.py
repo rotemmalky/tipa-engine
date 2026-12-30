@@ -1,0 +1,135 @@
+import json
+import struct
+import zlib
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from archive import collect, ims
+
+NOW = datetime(2026, 12, 29, 8, 42, tzinfo=timezone.utc)
+
+
+def png():
+    def chunk(name, body):
+        return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", b"x" * 13) + chunk(b"IEND", b"")
+
+
+def listing(regular=(), combined=()):
+    base = "/sites/default/files/ims_data/map_images/"
+    def entry(path, n):
+        return {"id": str(n), "file_name": base + path, "created": "2026-12-29 08:40:00"}
+    return json.dumps({"data": {"types": {
+        "IMSRadar": [entry(f"IMSRadar4GIS/IMSRadar4GIS_{s}_0.png", 100 + i) for i, s in enumerate(regular)],
+        "radar": [entry(f"radarComposite/radarComposite_{s}.gif", 200 + i) for i, s in enumerate(combined)],
+    }}}).encode()
+
+
+class FakeGitHub:
+    def __init__(self):
+        self.days, self.issues, self.closed, self.deleted = {}, [], [], []
+
+    def release(self, day, create=False):
+        if create:
+            self.days.setdefault(day, [])
+        return {"id": day} if day in self.days else None
+
+    def assets(self, rid):
+        return list(self.days[rid])
+
+    def delete_asset(self, aid):
+        self.deleted.append(aid)
+
+    def upload(self, rid, name, label, data):
+        assert name not in [a["name"] for a in self.days[rid]]
+        self.days[rid].append({"id": name, "name": name, "state": "uploaded"})
+
+    def open_issues(self, label):
+        return [i for i in self.issues if i["label"] == label and i["number"] not in self.closed]
+
+    def open_issue(self, title, body, label):
+        self.issues.append({"number": len(self.issues) + 1, "label": label, "body": body})
+
+    def close_issue(self, number, comment):
+        self.closed.append(number)
+
+
+def go(gh, raw, now=NOW, download=lambda i: b""):
+    return collect.run(gh, now, lambda: raw, download)
+
+
+FULL = listing(["202612291025", "202612291030", "202612291035"], ["202612291020", "202612291030"])
+
+
+def test_saves_everything_then_nothing():
+    gh = FakeGitHub()
+    assert go(gh, FULL) == (5, [], [], [])
+    assert go(gh, FULL)[0] == 0
+    assert "IMSRadar4GIS_202612291035_0__102.png" in [a["name"] for a in gh.days["2026-12-29"]]
+
+
+def test_failed_download_is_retried_next_run():
+    gh = FakeGitHub()
+    def flaky(img):
+        if img.id == 101:
+            raise ims.SourceError("timeout")
+        return b""
+    saved, _, _, problems = go(gh, FULL, download=flaky)
+    assert (saved, len(problems)) == (4, 1)
+    assert go(gh, FULL)[0] == 1
+
+
+def test_midnight_splits_days():
+    gh = FakeGitHub()
+    go(gh, listing(["202612282355", "202612290000"]), datetime(2026, 12, 28, 22, 5, tzinfo=timezone.utc))
+    assert sorted(gh.days) == ["2026-12-28", "2026-12-29"]
+
+
+def test_cut_off_upload_is_removed_and_saved_again():
+    gh = FakeGitHub()
+    gh.days["2026-12-29"] = [{"id": 7, "name": "IMSRadar4GIS_202612291035_0__102.png", "state": "starter"}]
+    gh.upload = lambda rid, name, *a: gh.days[rid].append({"id": name, "name": name, "state": "uploaded"})
+    assert go(gh, FULL)[0] == 5
+    assert gh.deleted == [7]
+
+
+def test_gap_when_list_does_not_reach_last_image():
+    gh = FakeGitHub()
+    go(gh, FULL)
+    later = listing(["202612291300"], ["202612291040"])
+    gaps = go(gh, later, NOW + timedelta(hours=2, minutes=20))[2]
+    assert len(gaps) == 1 and "רגיל" in gaps[0]
+
+
+def test_one_issue_while_stuck_and_closed_on_recovery():
+    gh = FakeGitHub()
+    go(gh, FULL)
+    late = NOW + timedelta(hours=2)
+    go(gh, b"<html>", late)
+    go(gh, b"<html>", late)
+    assert len(gh.issues) == 1
+    go(gh, listing(["202612291040", "202612291240"], ["202612291040", "202612291240"]), late)
+    assert gh.closed == [1]
+
+
+def test_bad_path_is_rejected_but_others_survive():
+    raw = json.loads(FULL)
+    raw["data"]["types"]["IMSRadar"][0]["file_name"] = "/sites/../../etc/passwd"
+    images, problems = ims.parse_list(json.dumps(raw))
+    assert (len(images), len(problems)) == (4, 1)
+
+
+def test_image_checks():
+    good = png()
+    ims.check_image(good, "png")
+    ims.check_image(b"GIF89a...\x3b", "gif")
+    for bad, ext in ((good[:-5], "png"), (good.replace(b"xx", b"xy", 1), "png"), (b"<html>", "png"), (b"GIF89a..", "gif")):
+        with pytest.raises(ims.SourceError):
+            ims.check_image(bad, ext)
+
+
+def test_missing_scans():
+    start = ims.to_utc("202612291000")
+    assert ims.missing_scans(["202612291000", "202612291010"], 5, start, start + timedelta(minutes=10)) == [
+        ims.to_utc("202612291005")]

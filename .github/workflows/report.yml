@@ -1,0 +1,24 @@
+name: דוח רציפות
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: כמה שעות אחורה
+        default: "48"
+permissions:
+  contents: write # cut-off uploads are removed while listing
+concurrency:
+  group: collect
+  cancel-in-progress: false
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      HOURS: ${{ inputs.hours }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m archive.report "$HOURS"

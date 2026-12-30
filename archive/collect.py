@@ -1,0 +1,108 @@
+"""One archive run: save every radar image that is in the IMS list and not yet stored."""
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+
+from . import ims
+from .github import GitHub
+
+STALE = timedelta(minutes=60)
+STUCK, GAP = "archive-stuck", "archive-gap"
+
+
+def local(t):
+    return t.astimezone(ims.ISRAEL).strftime("%d.%m.%Y %H:%M")
+
+
+def stored(gh, days, create=False):
+    """{day: (release, {asset name: asset})} for the days that have a release."""
+    out = {}
+    for day in days:
+        release = gh.release(day, create=create)
+        if release:
+            assets = {}
+            for a in gh.assets(release["id"]):
+                if a["state"] == "uploaded":
+                    assets[a["name"]] = a
+                else:
+                    gh.delete_asset(a["id"])  # leftover of an upload that was cut off
+            out[day] = (release, assets)
+    return out
+
+
+def newest_stamp(assets, kind):
+    prefix = "IMSRadar4GIS_" if kind == "IMSRadar" else "radarComposite_"
+    return max((n[len(prefix):][:12] for n in assets if n.startswith(prefix)), default=None)
+
+
+def run(gh, now, get_list=lambda: ims.fetch(ims.LIST_URL), download=ims.download):
+    today = now.astimezone(ims.ISRAEL).date()
+    recent = {str(today), str(today - timedelta(days=1))}
+    before = stored(gh, sorted(recent))
+    known = {name for _, assets in before.values() for name in assets}
+    problems, gaps, images = [], [], []
+
+    try:
+        images, problems = ims.parse_list(get_list())
+    except ims.SourceError as e:
+        problems.append(str(e))
+
+    # The list no longer reaches back to our newest image, so scans may be lost.
+    for kind, (label, step) in ims.KINDS.items():
+        last = newest_stamp(known, kind)
+        oldest = min((i.stamp for i in images if i.kind == kind), default=None)
+        if last and oldest and ims.to_utc(oldest) - ims.to_utc(last) > timedelta(minutes=step):
+            gaps.append(f"מכ\"ם {label}: מ-{local(ims.to_utc(last))} עד {local(ims.to_utc(oldest))}")
+
+    saved = 0
+    releases = {}
+    for img in images:
+        if img.asset in known:
+            continue
+        try:
+            data = download(img)
+        except ims.SourceError as e:
+            problems.append(f"{img.asset}: {e}")
+            continue
+        if img.day not in releases:
+            releases[img.day] = before.get(img.day) or stored(gh, [img.day], create=True)[img.day]
+        release, assets = releases[img.day]
+        if img.asset not in assets:
+            gh.upload(release["id"], img.asset, f"published {img.created} UTC", data)
+            saved += 1
+        known.add(img.asset)
+
+    stale = []
+    for kind, (label, _) in ims.KINDS.items():
+        last = newest_stamp(known, kind)
+        if last is None or now - ims.to_utc(last) > STALE:
+            stale.append(f"מכ\"ם {label}: " + (f"התמונה האחרונה מ-{local(ims.to_utc(last))}" if last else "אין תמונות"))
+    report(gh, stale, gaps, problems)
+    return saved, stale, gaps, problems
+
+
+def report(gh, stale, gaps, problems):
+    """One open issue while the archive is stuck, and one per possible gap."""
+    detail = "\n".join(f"- {p}" for p in problems[:20]) or "- אין"
+    open_now = gh.open_issues(STUCK)
+    if stale and not open_now:
+        gh.open_issue("איסוף המכ\"ם נתקע", "\n".join(f"- {s}" for s in stale) + f"\n\nתקלות בהרצה:\n{detail}", STUCK)
+    elif not stale:
+        for issue in open_now:
+            gh.close_issue(issue["number"], "האיסוף חזר לעבוד.")
+    if gaps:
+        gh.open_issue("ייתכן חור בארכיון המכ\"ם", "\n".join(f"- {g}" for g in gaps), GAP)
+
+
+def main():
+    gh = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
+    saved, stale, gaps, problems = run(gh, datetime.now(timezone.utc))
+    lines = [f"נשמרו {saved} תמונות חדשות."] + stale + gaps + problems
+    print("\n".join(lines))
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("\n".join(f"- {x}" for x in lines) + "\n")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
