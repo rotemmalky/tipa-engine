@@ -1,4 +1,4 @@
-name: איסוף מכ"ם
+name: Collect radar
 on:
   schedule:
     - cron: "3-59/10 * * * *"

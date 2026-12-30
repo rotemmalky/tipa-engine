@@ -39,9 +39,9 @@ class GitHub:
             return None
         return self.call("POST", "/releases", {
             "tag_name": tag,
-            "name": f"מכ\"ם {day}",
-            "body": "תמונות מכ\"ם מקוריות. המקור: השירות המטאורולוגי הישראלי (ims.gov.il). "
-                    "השירות המטאורולוגי אינו אחראי למידע ואינו צד לפרסום.",
+            "name": f"Radar {day}",
+            "body": "Original radar images. Source: Israel Meteorological Service (ims.gov.il). "
+                    "The IMS is not responsible for this information and is not a party to its publication.",
             "make_latest": "false",
         })
 

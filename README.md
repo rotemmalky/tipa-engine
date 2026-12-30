@@ -1,66 +1,123 @@
-<div dir="rtl">
+<p align="center"><img src="docs/banner.jpg" alt="Tipa: rain forecasts for the next hour, from radar" width="100%"></p>
 
-<p align="center"><img src="docs/logo.png" width="220" alt="טיפת זכוכית כחולה עם גזרת מכ&quot;ם"></p>
+<p align="center">
+  <a href="https://github.com/rotemmalky/tipa-engine/actions/workflows/collect.yml"><img src="https://github.com/rotemmalky/tipa-engine/actions/workflows/collect.yml/badge.svg?branch=main" alt="Collection status"></a>
+  <a href="https://github.com/rotemmalky/tipa-engine/actions/workflows/tests.yml"><img src="https://github.com/rotemmalky/tipa-engine/actions/workflows/tests.yml/badge.svg?branch=main" alt="Test status"></a>
+  <img src="https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2dd4bf" alt="MIT license"></a>
+</p>
 
-# טיפה: מנוע הגשם
+<p align="center"><b>English</b> · <a href="README.he.md">עברית</a></p>
 
-המנוע שמאחורי "טיפה", אפליקציית Android שמתריעה לפני שמתחיל גשם. יש כאן שני חלקים: **תחזית גשם לשעה הקרובה**, ו**ארכיון של תמונות המכ"ם** של השירות המטאורולוגי הישראלי.
+# Tipa
 
-## התחזית
+**Tipa** (Hebrew for "drop") is an Android app designed to warn you before rain starts where you are. This repository is its cloud side: it archives the radar images of the Israel Meteorological Service (IMS) and turns them into a forecast for the next hour.
 
-המנוע מזיז את תמונת המכ"ם האחרונה לפי התנועה של ארבע התמונות האחרונות, ומחשב לכל נקודה סיכוי ועוצמה לכל 5 דקות, עד שעה קדימה. **זו גרסה ראשונה, והדיוק שלה עוד לא נמדד על מספיק ימי גשם.**
+Everything runs on GitHub Actions, with no server to maintain and no paid data sources.
 
-הקבצים נמצאים ב-Release בשם [live](../../releases/tag/live). קוראים קודם את `latest.json`, ומשם את שמות שני הקבצים האחרים:
+## Project status
 
-| הקובץ | תוכן אחרי פתיחת ה-gzip |
-|---|---|
-| `forecast-*.bin.gz` | בתים בסדר [שכבה][זמן][שורה][עמודה], ‏2x13x288x288. שכבה 0 היא סיכוי (0 עד 100), שכבה 1 היא עוצמה. זמן 0 הוא המדידה |
-| `map-*.bin.gz` | עוצמה בלבד, ‏19x576x576. זמנים 0 עד 6 נמדדו, 7 עד 18 הם תחזית |
-
-- עוצמה `b`: ‏0 הוא יבש, אחרת `0.1 * 10 ** ((b - 1) / 40)` מ"מ לשעה.
-- ‏255 הוא "אין נתונים", ולא יבש.
-- שורה 0 היא הצפון. העמודות אחידות בקו האורך, והשורות אחידות ב-Web Mercator.
-
-בזמן גשם המשימה נשארת ערה ובודקת כל חצי דקה אם יש תמונה חדשה. ביובש היא בודקת ומסיימת.
-
-## הארכיון
-
-- משימה ב-GitHub Actions מתוזמנת לכל 10 דקות, ושומרת כל תמונה שמופיעה ברשימה הציבורית ועוד לא נשמרה.
-- הרשימה מחזיקה כשעתיים, ולכן הרצה שהתעכבה או נמחקה מושלמת בהרצה הבאה.
-- כל תמונה נבדקת לפני השמירה. קובץ קטוע או פגום לא נשמר, ומנסים אותו שוב.
-- אם אין תמונה חדשה במשך שעה, נפתח Issue אחד, והוא נסגר לבד כשהאיסוף חוזר.
-
-## איפה התמונות
-
-ב-[Releases](../../releases), אחד לכל יום לפי שעון ישראל, למשל `radar-2026-12-30`.
-
-| הקובץ מתחיל ב- | מה זה | כל כמה |
+| Component | What it does | Status |
 |---|---|---|
-| `IMSRadar4GIS_` | המכ"ם הרגיל, PNG | 5 דקות |
-| `radarComposite_` | המכ"ם המשולב, PNG למרות הסיומת gif | 10 דקות |
+| **Radar archive** | Saves every radar image that IMS publishes | Running |
+| **Forecast engine** | Chance and intensity of rain for every point, up to 60 minutes ahead | First version: moves the radar image, not yet corrected or calibrated |
+| **Android app** | Home screen, map and alerts | In development |
 
-המספר בן 12 הספרות בשם הוא שעת הסריקה בשעון ישראל. המספר אחרי `__` הוא המזהה של השמ"ט.
+> [!NOTE]
+> Forecast accuracy has not been measured on enough rainy days yet. Results will be published here only once they have been checked against the rain that actually fell.
 
-הורדה של יום שלם:
+## How it works
 
+```mermaid
+flowchart LR
+    IMS["Israel Meteorological Service<br/>public image list"] --> C["Collector<br/>every 10 minutes"]
+    C --> V{"Image<br/>complete?"}
+    V -- yes --> R[("Archive<br/>one release per day")]
+    V -- no --> N["Retry<br/>on the next run"]
+    IMS --> E["Forecast engine<br/>every new image"]
+    E --> L[("Forecast<br/>live release")]
+    L -.-> A["Android app<br/>in development"]
 ```
-gh release download radar-2026-12-30 --dir radar-2026-12-30
+
+IMS lists only the last two hours of images, so an image that is not saved in time is lost. The collector is built around that limit:
+
+- **Self-healing.** Every run saves everything missing from the list, not just the latest image. A delayed or dropped run is made up by the next one.
+- **Integrity checks.** Every file is checked from start to end before it is stored. Truncated or corrupt files never reach the archive.
+- **Failure detection.** If a full hour passes without a new image, a single issue is opened, and it closes itself once collection resumes. Possible gaps in the archive are recorded as issues too.
+
+## The forecast
+
+The engine measures how the rain moved over the last four images, moves the latest image along that motion, and gives every point a chance and an intensity for each of the next 12 five-minute steps. While it rains the job stays awake and looks for a new image every 30 seconds. In dry weather it checks once and stops.
+
+The files are in the [`live`](../../releases/tag/live) release. Read `latest.json` first; it names the other two.
+
+| File | Contents after gunzip, one byte per value |
+|---|---|
+| `forecast-*.bin.gz` | `[layer][time][row][column]`, 2×13×288×288. Layer 0 is chance (0 to 100), layer 1 is intensity. Time 0 is the measurement |
+| `map-*.bin.gz` | Intensity only, 19×576×576. Times 0 to 6 were measured, 7 to 18 are forecast |
+
+- Intensity `b`: 0 is dry, otherwise `0.1 * 10 ** ((b - 1) / 40)` mm/h.
+- 255 means no data. It never means dry.
+- Row 0 is north. Columns are even in longitude, rows are even in Web Mercator.
+
+## The archive
+
+The original images are published under [Releases](../../releases), one release per day in Israel time.
+
+| File prefix | Type | Interval | Size in pixels |
+|---|---|---|---|
+| `IMSRadar4GIS_` | Regular radar | 5 minutes | 940×940 |
+| `radarComposite_` | Combined radar | 10 minutes | 1122×1122 |
+
+File names follow this pattern:
+
+```text
+IMSRadar4GIS_202612301025_0__1057718.png
+             └─ scan time   └─ IMS image id
+                Asia/Jerusalem
 ```
 
-## בדיקת רציפות
+> [!TIP]
+> Combined radar files carry a `.gif` extension at the source, but their content is PNG. Detect the type from the content.
 
-ב-Actions, "דוח רציפות" מציג כל סריקה שחסרה בשעות האחרונות.
+To download a full day with the [GitHub CLI](https://cli.github.com):
 
-## פיתוח
+```bash
+gh release download radar-2026-12-30 --repo rotemmalky/tipa-engine --dir radar-2026-12-30
+```
 
-Python 3.12. התלויות ב-`requirements.txt`, והארכיון לבדו רץ בלעדיהן. הבדיקות: `pytest`.
+## Development
 
-## מקור הנתונים
+Python 3.12. The archive uses only the standard library; the engine needs the packages in [`requirements.txt`](requirements.txt).
 
-המקור: [השירות המטאורולוגי הישראלי](https://ims.gov.il). השירות המטאורולוגי אינו אחראי למידע המוצג כאן ואינו צד לפרסומו.
+```bash
+git clone https://github.com/rotemmalky/tipa-engine.git
+cd tipa-engine
+pip install -r requirements.txt pytest
+python -m pytest
+python -m engine.run --out out   # one forecast, written to a folder
+```
 
-## רישיון
+| Path | Contents |
+|---|---|
+| [`archive/ims.py`](archive/ims.py) | Reads the IMS list, downloads images and checks them |
+| [`archive/collect.py`](archive/collect.py) | One collection run, from start to finish |
+| [`archive/report.py`](archive/report.py) | Continuity report: which scans are missing |
+| [`archive/github.py`](archive/github.py) | Stores images in releases and reports problems as issues |
+| [`engine/radar.py`](engine/radar.py) | Turns image colors into mm/h, using the official IMS scale |
+| [`engine/forecast.py`](engine/forecast.py) | Motion, chance and intensity for the next hour |
+| [`engine/run.py`](engine/run.py) | Watches the list and publishes a forecast for every new image |
+| [`lab/`](lab) | Accuracy experiments on the archive |
+| [`tests/`](tests) | Automated tests, run on every push to `main` and every pull request |
 
-הקוד ברישיון [MIT](LICENSE). הרישיון לא חל על תמונות המכ"ם.
+## Data source
 
-</div>
+Radar data: [Israel Meteorological Service](https://ims.gov.il). The IMS is not responsible for the information shown here and is not a party to its publication.
+
+This is an independent project, not affiliated with the IMS. Do not rely on it for safety or as a substitute for official warnings.
+
+## License
+
+The code is released under the [MIT License](LICENSE). The license does not cover the radar images, which are subject to the [IMS terms of use](https://ims.gov.il/he/termOfuse).
+
+Copyright © 2026 Rotem Malky

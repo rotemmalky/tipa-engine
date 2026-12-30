@@ -16,7 +16,7 @@ ISRAEL = ZoneInfo("Asia/Jerusalem")
 MAX_BYTES = 5_000_000
 
 # key in the list -> (name for people, minutes between scans)
-KINDS = {"IMSRadar": ("רגיל", 5), "radar": ("משולב", 10)}
+KINDS = {"IMSRadar": ("regular", 5), "radar": ("combined", 10)}
 
 # The path comes from the network, so only the exact known shape is accepted.
 PATH = re.compile(

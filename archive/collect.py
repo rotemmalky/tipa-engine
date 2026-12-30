@@ -52,7 +52,7 @@ def run(gh, now, get_list=lambda: ims.fetch(ims.LIST_URL), download=ims.download
         last = newest_stamp(known, kind)
         oldest = min((i.stamp for i in images if i.kind == kind), default=None)
         if last and oldest and ims.to_utc(oldest) - ims.to_utc(last) > timedelta(minutes=step):
-            gaps.append(f"מכ\"ם {label}: מ-{local(ims.to_utc(last))} עד {local(ims.to_utc(oldest))}")
+            gaps.append(f"{label} radar: {local(ims.to_utc(last))} to {local(ims.to_utc(oldest))}")
 
     saved = 0
     releases = {}
@@ -76,28 +76,28 @@ def run(gh, now, get_list=lambda: ims.fetch(ims.LIST_URL), download=ims.download
     for kind, (label, _) in ims.KINDS.items():
         last = newest_stamp(known, kind)
         if last is None or now - ims.to_utc(last) > STALE:
-            stale.append(f"מכ\"ם {label}: " + (f"התמונה האחרונה מ-{local(ims.to_utc(last))}" if last else "אין תמונות"))
+            stale.append(f"{label} radar: " + (f"last image {local(ims.to_utc(last))}" if last else "no images"))
     report(gh, stale, gaps, problems)
     return saved, stale, gaps, problems
 
 
 def report(gh, stale, gaps, problems):
     """One open issue while the archive is stuck, and one per possible gap."""
-    detail = "\n".join(f"- {p}" for p in problems[:20]) or "- אין"
+    detail = "\n".join(f"- {p}" for p in problems[:20]) or "- none"
     open_now = gh.open_issues(STUCK)
     if stale and not open_now:
-        gh.open_issue("איסוף המכ\"ם נתקע", "\n".join(f"- {s}" for s in stale) + f"\n\nתקלות בהרצה:\n{detail}", STUCK)
+        gh.open_issue("Radar collection is stuck", "\n".join(f"- {s}" for s in stale) + f"\n\nProblems in this run:\n{detail}", STUCK)
     elif not stale:
         for issue in open_now:
-            gh.close_issue(issue["number"], "האיסוף חזר לעבוד.")
+            gh.close_issue(issue["number"], "Collection is working again.")
     if gaps:
-        gh.open_issue("ייתכן חור בארכיון המכ\"ם", "\n".join(f"- {g}" for g in gaps), GAP)
+        gh.open_issue("Possible gap in the radar archive", "\n".join(f"- {g}" for g in gaps), GAP)
 
 
 def main():
     gh = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
     saved, stale, gaps, problems = run(gh, datetime.now(timezone.utc))
-    lines = [f"נשמרו {saved} תמונות חדשות."] + stale + gaps + problems
+    lines = [f"Saved {saved} new images."] + stale + gaps + problems
     print("\n".join(lines))
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(path, "a", encoding="utf-8") as f:

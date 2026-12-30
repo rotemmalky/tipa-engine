@@ -15,8 +15,12 @@ from . import forecast, radar
 
 TAG = "live"
 KEEP = 4  # older forecasts stay for a while, for phones that already read latest.json
+# Shown in the app, so it is in Hebrew.
 CREDIT = ("נתוני המכ\"ם: השירות המטאורולוגי הישראלי (ims.gov.il). השירות המטאורולוגי אינו אחראי למידע "
           "ואינו צד לפרסום. התחזית היא עיבוד של הנתונים ואינה תחזית רשמית.")
+BODY = ("Rain forecast for the next hour, replaced with every new radar image. Read latest.json first. "
+        "Radar data: Israel Meteorological Service (ims.gov.il). The IMS is not responsible for this information "
+        "and is not a party to its publication.")
 STEP = timedelta(minutes=5)
 _seen = {}
 
@@ -62,7 +66,7 @@ def live_release(gh):
         if r["tag_name"] == TAG:
             return r["id"]
     return gh.call("POST", "/releases", {
-        "tag_name": TAG, "name": "התחזית האחרונה", "body": CREDIT, "prerelease": True, "make_latest": "false"})["id"]
+        "tag_name": TAG, "name": "Latest forecast", "body": BODY, "prerelease": True, "make_latest": "false"})["id"]
 
 
 def publish(gh, release, files):

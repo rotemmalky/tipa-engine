@@ -1,11 +1,8 @@
-name: תחזית
+name: Forecast
 on:
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:
-  push:
-    branches: [engine]
-    paths: [engine/**, .github/workflows/forecast.yml]
 permissions:
   contents: write # the "live" release
 # One run at a time. While it rains the next one waits and takes over.
@@ -26,4 +23,4 @@ jobs:
           pipx install uv
           uv venv -q -p 3.12 .venv
           uv pip install -q -p .venv -r requirements.txt
-      - run: .venv/bin/python -m engine.run --minutes ${{ github.event_name == 'push' && 1 || 50 }}
+      - run: .venv/bin/python -m engine.run --minutes 50

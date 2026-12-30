@@ -1,4 +1,4 @@
-name: ניסויים
+name: Lab
 on:
   push:
     branches: [engine]
