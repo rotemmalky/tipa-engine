@@ -6,8 +6,6 @@ import os
 import time
 from datetime import datetime, timedelta, timezone
 
-import numpy as np
-
 from archive import ims
 from archive.github import GitHub
 
@@ -26,27 +24,25 @@ _seen = {}
 
 
 def pictures():
-    """(time, frames): the newest regular pictures, oldest first and evenly spaced."""
+    """(time, slots): the newest regular pictures, oldest first, None where a scan is missing."""
     images, _ = ims.parse_list(ims.fetch(ims.LIST_URL))
     at = {ims.to_utc(i.stamp): i for i in images if i.kind == "IMSRadar"}
     if not at:
         raise ims.SourceError("no regular radar pictures in the list")
     newest = max(at)
-    frames = []
-    for k in range(6, -1, -1):
-        # A missing scan is filled with the one before it.
-        t = max((t for t in at if t <= newest - k * STEP), default=min(at))
-        if t not in _seen:
-            _seen[t] = radar.to_grid(radar.decode(ims.download(at[t])))
-        frames.append(_seen[t])
+    slots = []
+    for t in [newest - k * STEP for k in range(forecast.PAST - 1, -1, -1)]:
+        if t in at and t not in _seen:
+            _seen[t] = radar.encode(radar.to_grid(radar.decode(ims.download(at[t]))))
+        slots.append(_seen.get(t))
     for t in [t for t in _seen if t < newest - 12 * STEP]:
         del _seen[t]
-    return newest, np.stack(frames)
+    return newest, slots
 
 
-def build(when, frames):
+def build(when, slots):
     """{file name: bytes}. latest.json comes last, so it never points at a missing file."""
-    grid, maps = forecast.layers(frames)
+    grid, maps = forecast.layers(slots)
     stamp = when.strftime("%Y%m%dT%H%MZ")
     files = {f"forecast-{stamp}.bin.gz": gzip.compress(grid.tobytes(), 9, mtime=0),
              f"map-{stamp}.bin.gz": gzip.compress(maps.tobytes(), 9, mtime=0)}
@@ -90,9 +86,9 @@ def main():
     end, last, failures = time.time() + 60 * a.minutes, None, 0
     while True:
         try:
-            when, frames = pictures()
+            when, slots = pictures()
             if when != last:
-                files = build(when, frames)
+                files = build(when, slots)
                 if a.out:
                     os.makedirs(a.out, exist_ok=True)
                     for name, data in files.items():
@@ -112,7 +108,7 @@ def main():
         if time.time() >= end:
             return
         # In dry weather a new picture can wait a little.
-        time.sleep(120 if last and frames[-1].max() < forecast.WET else 30)
+        time.sleep(120 if last and not slots[-1].any() else 30)
 
 
 if __name__ == "__main__":

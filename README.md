@@ -11,16 +11,16 @@
 
 # Tipa
 
-**Tipa** (Hebrew for "drop") is an Android app designed to warn you before rain starts where you are. This repository is its cloud side: it archives the radar images of the Israel Meteorological Service (IMS) and turns them into a forecast for the next hour.
+**Tipa** (Hebrew for "drop") is an Android app designed to warn you before rain starts where you are. This repository holds its forecast engine, which turns the radar images of the Israel Meteorological Service (IMS) into a forecast for the next hour, and an archive of those images for testing it.
 
-Everything runs on GitHub Actions, with no server to maintain and no paid data sources.
+The app computes the forecast on the phone, straight from the public images, so there is no server to maintain and no paid data source.
 
 ## Project status
 
 | Component | What it does | Status |
 |---|---|---|
 | **Radar archive** | Saves every radar image that IMS publishes | Running |
-| **Forecast engine** | Chance and intensity of rain for every point, up to 60 minutes ahead | First version: moves the radar image, not yet corrected or calibrated |
+| **Forecast engine** | Chance and intensity of rain for every point, up to 60 minutes ahead | First version: moves the radar image. The intensity correction is provisional and the chances are not calibrated |
 | **Android app** | Home screen, map and alerts | In development |
 
 > [!NOTE]
@@ -34,9 +34,9 @@ flowchart LR
     C --> V{"Image<br/>complete?"}
     V -- yes --> R[("Archive<br/>one release per day")]
     V -- no --> N["Retry<br/>on the next run"]
-    IMS --> E["Forecast engine<br/>every new image"]
-    E --> L[("Forecast<br/>live release")]
-    L -.-> A["Android app<br/>in development"]
+    R --> T["Accuracy tests"]
+    IMS -.-> A["Android app, in development<br/>engine runs on the phone"]
+    T -.-> A
 ```
 
 IMS lists only the last two hours of images, so an image that is not saved in time is lost. The collector is built around that limit:
@@ -47,9 +47,11 @@ IMS lists only the last two hours of images, so an image that is not saved in ti
 
 ## The forecast
 
-The engine measures how the rain moved over the last four images, moves the latest image along that motion, and gives every point a chance and an intensity for each of the next 12 five-minute steps. Each run publishes one forecast and stops.
+The engine measures how the rain moved over the last four images, moves the latest image along that motion, and gives every point a chance and an intensity for each of the next 12 five-minute steps. If images are missing it uses those it has, and with a single image it reports only the measurement.
 
-The files are in the [`live`](../../releases/tag/live) release. Read `latest.json` first; it names the other two.
+The engine exists twice: in Python for experiments, and in Kotlin for the phone. An automated test checks that both give the same forecast.
+
+`python -m engine.run --out out` writes one forecast as files. Read `latest.json` first; it names the other two. The [`live`](../../releases/tag/live) release holds a sample that is updated only by hand, so do not rely on it for current weather.
 
 | File | Contents after gunzip, one byte per value |
 |---|---|
@@ -105,9 +107,11 @@ python -m engine.run --out out   # one forecast, written to a folder
 | [`archive/report.py`](archive/report.py) | Continuity report: which scans are missing |
 | [`archive/github.py`](archive/github.py) | Stores images in releases and reports problems as issues |
 | [`engine/radar.py`](engine/radar.py) | Turns image colors into mm/h, using the official IMS scale |
-| [`engine/forecast.py`](engine/forecast.py) | Motion, chance and intensity for the next hour |
+| [`engine/motion.py`](engine/motion.py) | Measures how the rain moves and carries it forward |
+| [`engine/forecast.py`](engine/forecast.py) | Chance and intensity for the next hour |
 | [`engine/amount.py`](engine/amount.py) | First intensity correction, from the combined radar |
-| [`engine/run.py`](engine/run.py) | Watches the list and publishes a forecast for every new image |
+| [`engine/run.py`](engine/run.py) | Downloads the latest images and writes a forecast |
+| [`phone/Nowcast.kt`](phone/Nowcast.kt) | The same engine in Kotlin, for the app |
 | [`lab/`](lab) | Accuracy experiments on the archive |
 | [`tests/`](tests) | Automated tests, run on every push to `main` and every pull request |
 

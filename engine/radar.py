@@ -38,9 +38,29 @@ def decode(data):
     return np.array(mm, np.float32)[where].reshape(keys.shape)
 
 
+@lru_cache
+def _overlap(pixels):
+    """How much of every pixel falls in every cell; each row sums to 1."""
+    edge = np.arange(SIZE + 1) * pixels / SIZE
+    px = np.arange(pixels)
+    part = np.minimum(edge[1:, None], px + 1) - np.maximum(edge[:-1, None], px)
+    return np.clip(part, 0, None) * SIZE / pixels
+
+
 def to_grid(mm):
-    """Average the pixels into SIZE x SIZE cells, so no rain is lost."""
-    return np.asarray(Image.fromarray(mm).resize((SIZE, SIZE), Image.BOX), np.float32)
+    """Average the pixels into SIZE x SIZE cells, by area."""
+    return (_overlap(mm.shape[0]) @ mm.astype(float) @ _overlap(mm.shape[1]).T).astype(np.float32)
+
+
+def encode(mm):
+    """mm/h -> one byte: 0 is dry, else 0.1 * 10 ** ((b - 1) / 40)."""
+    b = np.rint(40 * np.log10(np.maximum(mm, 0.1) / 0.1)) + 1
+    return np.where(mm < 0.1, 0, np.minimum(b, 254)).astype(np.uint8)
+
+
+def value(b):
+    """One byte -> mm/h."""
+    return np.where(b == 0, 0, 0.1 * 10 ** ((b.astype(float) - 1) / 40)).astype(np.float32)
 
 
 def cell(lat, lon):

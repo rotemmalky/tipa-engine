@@ -17,8 +17,16 @@ jobs:
       - run: |
           pipx install uv
           uv venv -q -p 3.12 .venv
-          uv pip install -q -p .venv numpy pillow opencv-python-headless scipy pysteps==1.19.1
+          uv pip install -q -p .venv numpy pillow opencv-python-headless
           mkdir out
+          .venv/bin/python - <<'END' # the shape of the picture list, for whoever writes a reader
+          import json
+          from archive import ims
+          def cut(x):
+              if isinstance(x, dict): return {k: cut(v) for k, v in x.items()}
+              return [cut(v) for v in (x[:1] + x[-1:] if len(x) > 2 else x)] if isinstance(x, list) else x
+          print("LIST", json.dumps(cut(json.loads(ims.fetch(ims.LIST_URL))), ensure_ascii=False))
+          END
           .venv/bin/python lab/compare.py fetch out
           .venv/bin/python lab/compare.py advect out
         env:

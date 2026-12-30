@@ -6,10 +6,10 @@ from datetime import datetime, timezone
 import numpy as np
 import pytest
 
-pytest.importorskip("pysteps")
+pytest.importorskip("numpy")
 from PIL import Image
 
-from engine import forecast, radar, run
+from engine import forecast, motion, radar, run
 from engine.amount import correct
 
 
@@ -32,27 +32,43 @@ def blob(row, col):
     return (8 * np.exp(-((y - row) ** 2 + (x - col) ** 2) / 300)).astype(np.float32)
 
 
-def test_rain_moves_on_and_dry_stays_dry():
-    frames = np.stack([blob(280, 200 + 4 * k) for k in range(7)])  # 4 cells per step, now at 224
-    moved = forecast.advect(frames)
-    row, col = np.unravel_index(moved[5].argmax(), moved[5].shape)
-    assert abs(row - 280) <= 3 and abs(col - 248) <= 4
-    assert forecast.advect(np.zeros_like(frames)).max() == 0
+def moving():
+    return [blob(280, 200 + 4 * k) for k in range(7)]  # 4 cells per step, now at 224
+
+
+def peak(field):
+    return np.unravel_index(field.argmax(), field.shape)
+
+
+@pytest.mark.parametrize("missing", [(), (5,), (4, 5), (3, 5)])
+def test_rain_moves_on_even_when_pictures_are_missing(missing):
+    slots = [None if k in missing else p for k, p in enumerate(moving())]
+    row, col = peak(motion.carry(slots[-1], motion.flow(slots), 12)[5])
+    assert abs(row - 280) <= 1 and abs(col - 248) <= 1
+
+
+def test_dry_stays_dry():
+    dry = np.zeros((576, 576), np.uint8)
+    grid, maps = forecast.layers([dry] * 7)
+    assert set(np.unique(grid)) == {0, 255} and set(np.unique(maps)) == {0, 255}
 
 
 def test_layers_mark_unknown_areas_and_keep_the_contract():
-    frames = np.stack([blob(280, 200 + 4 * k) for k in range(7)])
-    grid, maps = forecast.layers(frames)
+    grid, maps = forecast.layers([radar.encode(p) for p in moving()])
     assert grid.shape == (2, 13, 288, 288) and maps.shape == (19, 576, 576)
     assert (grid[..., 0, 0] == 255).all() and (maps[:, 0, 0] == 255).all()
-    known = grid[0][grid[0] != 255]
-    assert known.max() <= 100
-    b = int(grid[1, 0, 140, 112])
-    assert 0.1 * 10 ** ((b - 1) / 40) == pytest.approx(correct(8.0), rel=0.1)
+    assert grid[0][grid[0] != 255].max() <= 100
+    assert radar.value(grid[1, 0, 140, 112]) == pytest.approx(correct(8.0), rel=0.1)
+
+
+def test_one_picture_gives_the_measurement_and_no_forecast():
+    grid, maps = forecast.layers([None] * 6 + [radar.encode(blob(280, 280))])
+    assert (grid[:, 1:] == 255).all() and grid[0, 0, 140, 140] == 100
+    assert (maps[:6] == 255).all() and (maps[7:] == 255).all() and 0 < maps[6, 280, 280] < 255
 
 
 def test_build_writes_latest_last():
-    files = run.build(datetime(2026, 12, 30, 8, 0, tzinfo=timezone.utc), np.zeros((7, 576, 576), np.float32))
+    files = run.build(datetime(2026, 12, 30, 8, 0, tzinfo=timezone.utc), [np.zeros((576, 576), np.uint8)] * 7)
     assert list(files)[-1] == "latest.json"
     latest = json.loads(files["latest.json"])
     assert latest["radar_time"] == "2026-12-30T08:00:00Z"

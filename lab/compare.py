@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from engine import radar
+from engine import motion, radar
 
 REPO = "rotemmalky/tipa-engine"
 LEADS = 12
@@ -52,13 +52,8 @@ def load(out):
 
 
 def advect(out):
-    from pysteps import extrapolation, motion
     mm, _, _, _, origins = load(out)
-    flow, move = motion.get_method("LK"), extrapolation.get_method("semilagrangian")
-    res = []
-    for i in origins:
-        dbz = np.where(mm[i - 3:i + 1] > 0.05, 10 * np.log10(200 * np.maximum(mm[i - 3:i + 1], 0.05) ** 1.6), 0)
-        res.append(np.nan_to_num(move(mm[i], flow(dbz, verbose=False), LEADS)).astype(np.float16))
+    res = [motion.carry(mm[i], motion.flow(list(mm[i - 3:i + 1])), LEADS).astype(np.float16) for i in origins]
     np.savez_compressed(f"{out}/advect.npz", origins=origins, mm=np.stack(res))
     print(len(origins), "forecasts")
 

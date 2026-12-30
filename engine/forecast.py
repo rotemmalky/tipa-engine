@@ -1,11 +1,11 @@
 """Forecast the next hour of rain from the last radar pictures."""
-import cv2
 import numpy as np
 
-from . import radar
+from . import motion, radar
 from .amount import correct
 
 STEPS = 12  # of 5 minutes
+PAST = 7  # pictures, the last one included
 WET = 0.1  # mm/h
 NO_DATA = 255
 _RADAR = 32.007, 34.814  # Bet Dagan
@@ -16,44 +16,31 @@ def out_of_range():
     """Cells the radar never sees. They must be shown as unknown, not as dry."""
     row, col = radar.cell(*_RADAR)
     y, x = np.mgrid[:radar.SIZE, :radar.SIZE]
+    # Web Mercator keeps shapes, but a cell is not exactly as tall as it is wide.
+    merc = lambda lat: np.arcsinh(np.tan(np.radians(lat)))
     km_x = np.cos(np.radians(_RADAR[0])) * 111.32 * (radar.EAST - radar.WEST) / radar.SIZE
-    # Web Mercator keeps shapes, so a cell is as tall as it is wide.
-    km_y = km_x * (_merc(radar.NORTH) - _merc(radar.SOUTH)) / np.radians(radar.EAST - radar.WEST)
+    km_y = km_x * (merc(radar.NORTH) - merc(radar.SOUTH)) / np.radians(radar.EAST - radar.WEST)
     return np.hypot((y - row) * km_y, (x - col) * km_x) > _RANGE_KM
-
-
-def _merc(lat):
-    return np.arcsinh(np.tan(np.radians(lat)))
-
-
-def dbz(mm):
-    return np.where(mm >= 0.05, 10 * np.log10(200 * np.maximum(mm, 0.05) ** 1.6), 0).astype(np.float32)
-
-
-def advect(frames):
-    """Move the last picture along the motion of the last four. (steps, rows, cols) in mm/h."""
-    from pysteps import extrapolation, motion
-    if frames[-1].max() < WET:
-        return np.zeros((STEPS, *frames[-1].shape), np.float32)
-    flow = motion.get_method("LK")(dbz(frames[-4:]), verbose=False)
-    moved = extrapolation.get_method("semilagrangian")(frames[-1], flow, STEPS)
-    return np.nan_to_num(moved).astype(np.float32)
 
 
 def chance(moved):
     """0..1: the share of rain around each cell, in a circle that grows as the forecast gets less certain."""
-    out = np.empty_like(moved)
+    out = np.empty(moved.shape, np.float32)
+    n = moved.shape[-1]
     for k, field in enumerate(moved):
-        size = 2 * round(1 + 0.5 * (k + 1)) + 1
-        disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size)).astype(np.float32)
-        out[k] = cv2.filter2D((field >= WET).astype(np.float32), -1, disc / disc.sum(), borderType=cv2.BORDER_CONSTANT)
-    return np.clip(out, 0, 1)
-
-
-def encode(mm):
-    """mm/h -> one byte: 0 is dry, else 0.1 * 10 ** ((b - 1) / 40)."""
-    b = np.rint(40 * np.log10(np.maximum(mm, WET) / WET)) + 1
-    return np.where(mm < WET, 0, np.minimum(b, 254)).astype(np.uint8)
+        r = 1.5 + 0.5 * k
+        reach = int(r)
+        wet = np.pad(field >= WET, reach).astype(float)
+        run = np.pad(wet.cumsum(1), ((0, 0), (1, 0)))
+        total, cells = np.zeros((n, n)), 0
+        for dy in range(-reach, reach + 1):
+            half_width = int((r * r - dy * dy) ** 0.5)
+            row = run[reach + dy:reach + dy + n]
+            left = reach - half_width
+            total += row[:, left + 2 * half_width + 1:][:, :n] - row[:, left:][:, :n]
+            cells += 2 * half_width + 1
+        out[k] = total / cells
+    return out
 
 
 def half(x):
@@ -62,17 +49,28 @@ def half(x):
     return x.reshape(*x.shape[:-2], n, 2, n, 2).mean((-3, -1))
 
 
-def layers(frames):
-    """(forecast, map) byte arrays as the app reads them; see the README."""
-    moved = advect(frames)
-    p = np.concatenate([(frames[-1:] >= WET).astype(np.float32), chance(moved)])
-    mm = np.concatenate([frames[-1:], moved])
-    small_p, small_mm = half(p), half(mm)
+def layers(slots):
+    """(forecast, map) byte arrays as the app reads them; see the README.
+
+    slots: PAST pictures as bytes (radar.encode), 5 minutes apart, oldest first, None where one is missing.
+    """
+    n = radar.SIZE
+    mm = [None if s is None else radar.value(s) for s in slots]
+    now = mm[-1][None]
+    v = motion.flow(mm)
+    known = STEPS if v is not None else 0
+    moved = motion.carry(now[0], v, STEPS) if known else np.zeros((STEPS, n, n), np.float32)
+    small_p = half(np.concatenate([(now >= WET).astype(np.float32), chance(moved)]))
+    small_mm = half(np.concatenate([now, moved]))
     # Where rain is likely but the moved picture is dry, use the light rain around it.
     small_mm = np.where((small_p >= 0.4) & (small_mm < WET), WET, small_mm)
     away = out_of_range()
-    grid = np.stack([np.rint(100 * small_p).astype(np.uint8), encode(correct(small_mm))])
+    grid = np.stack([np.rint(100 * small_p).astype(np.uint8), radar.encode(correct(small_mm))])
     grid[..., half(away.astype(np.float32)) > 0.5] = NO_DATA
-    pictures = encode(correct(np.concatenate([frames[-7:], moved])))
-    pictures[:, away] = NO_DATA
-    return grid, pictures
+    grid[:, 1 + known:] = NO_DATA
+    maps = np.full((PAST + STEPS, n, n), NO_DATA, np.uint8)
+    for k, picture in enumerate([*mm, *moved[:known]]):
+        if picture is not None:
+            maps[k] = radar.encode(correct(picture))
+    maps[:, away] = NO_DATA
+    return grid, maps
