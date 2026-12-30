@@ -30,7 +30,7 @@ Everything runs on GitHub Actions, with no server to maintain and no paid data s
 
 ```mermaid
 flowchart LR
-    IMS["Israel Meteorological Service<br/>public image list"] --> C["Collector<br/>every 10 minutes"]
+    IMS["Israel Meteorological Service<br/>public image list"] --> C["Collector<br/>short scheduled runs"]
     C --> V{"Image<br/>complete?"}
     V -- yes --> R[("Archive<br/>one release per day")]
     V -- no --> N["Retry<br/>on the next run"]
@@ -42,7 +42,6 @@ flowchart LR
 IMS lists only the last two hours of images, so an image that is not saved in time is lost. The collector is built around that limit:
 
 - **Self-healing.** Every run saves everything missing from the list, not just the latest image. Anything a run misses is picked up by the next one.
-- **No reliance on exact schedules.** GitHub may start scheduled jobs late or not at all, so each run works for about an hour and then starts its successor. The schedule is only a backup.
 - **Integrity checks.** Every file is checked from start to end before it is stored. Truncated or corrupt files never reach the archive.
 - **Failure detection.** If a full hour passes without a new image, a single issue is opened, and it closes itself once collection resumes. Possible gaps in the archive are recorded as issues too.
 
