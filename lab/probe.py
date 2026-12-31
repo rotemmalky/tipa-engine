@@ -19,11 +19,14 @@ def show(name, r):
     kind = "PNG" if b[:4] == b"\x89PNG" else "GIF" if b[:3] == b"GIF" else "other"
     print(f"{name}\n   status={s} type={h.get('Content-Type')} bytes={len(b)} is={kind} modified={h.get('Last-Modified')} cache={h.get('X-Cache') or h.get('CF-Cache-Status')} head={b[:24]!r}")
 print("now", datetime.now(timezone.utc))
-s, h, b = get("/he/radar_satellite"); T = json.loads(b)["data"]["types"]
-for e in T["IMSRadar"][-5:]: show(f"{e['forecast_time']} created {e['created']} id {e['id']} {e['file_name'].split('/')[-1]}", get(e["file_name"]))
-e = T["radar"][-1]; show(e["file_name"], get(e["file_name"]))
 s, h, page = get("/he/RadarSatellite", "Mozilla/5.0"); page = page.decode("utf8", "replace")
-for src in sorted(set(re.findall(r'src="([^"]*(?:radar|config|constant|service|api)[^"]*[.]js[^"]*)"', page)))[:14]:
-    s, h, b = get(src, "Mozilla/5.0"); t = b.decode("utf8", "replace")
-    print("script", src, s, len(b))
-    for m in list(dict.fromkeys(x.strip()[:260] for x in t.splitlines() if re.search(r"radar_satellite|IMSRadar|map_images|file_name|RADAR", x)))[:25]: print("     ", m)
+for m in re.finditer(r"(?:item_status|radar_status)", page): print("page:", re.sub(r"\s+", " ", page[max(0, m.start()-150):m.end()+350]))
+for f in ("controller", "events"):
+    t = get(f"/themes/imst/app/shared/radar-satellite/radar-satellite.{f}.js", "Mozilla/5.0")[2].decode("utf8", "replace").splitlines()
+    for i, x in enumerate(t):
+        if re.search(r"item_status = |radar_status|radar_satellite_tabs|radar_satellite_frames|is_active", x): print(f, i, "|", " ".join(y.strip() for y in t[max(0, i-2):i+6])[:420])
+for path in ("/he/radar_satellite_tabs", "/he/radar_satellite_frames/radar"):
+    s, h, b = get(path); print(path, s, h.get("Content-Type"), len(b), b[:500].decode("utf8", "replace"))
+    fs = re.findall(r"IMSRadar4GIS_[\w.]+", b.decode("utf8", "replace")); print("   regular files:", len(fs), fs[-4:])
+s, h, b = get("/he/radar_satellite"); T = json.loads(b)["data"]["types"]
+print("json tail", [(e["file_name"].split("/")[-1], e["created"]) for e in T["IMSRadar"][-4:]], T["radar"][-1]["file_name"][-16:])
