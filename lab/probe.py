@@ -19,14 +19,19 @@ def show(name, r):
     kind = "PNG" if b[:4] == b"\x89PNG" else "GIF" if b[:3] == b"GIF" else "other"
     print(f"{name}\n   status={s} type={h.get('Content-Type')} bytes={len(b)} is={kind} modified={h.get('Last-Modified')} cache={h.get('X-Cache') or h.get('CF-Cache-Status')} head={b[:24]!r}")
 print("now", datetime.now(timezone.utc))
-s, h, page = get("/he/RadarSatellite", "Mozilla/5.0"); page = page.decode("utf8", "replace")
-for m in re.finditer(r"(?:item_status|radar_status)", page): print("page:", re.sub(r"\s+", " ", page[max(0, m.start()-150):m.end()+350]))
-for f in ("controller", "events"):
-    t = get(f"/themes/imst/app/shared/radar-satellite/radar-satellite.{f}.js", "Mozilla/5.0")[2].decode("utf8", "replace").splitlines()
-    for i, x in enumerate(t):
-        if re.search(r"item_status = |radar_status|radar_satellite_tabs|radar_satellite_frames|is_active", x): print(f, i, "|", " ".join(y.strip() for y in t[max(0, i-2):i+6])[:420])
-for path in ("/he/radar_satellite_tabs", "/he/radar_satellite_frames/radar"):
-    s, h, b = get(path); print(path, s, h.get("Content-Type"), len(b), b[:500].decode("utf8", "replace"))
-    fs = re.findall(r"IMSRadar4GIS_[\w.]+", b.decode("utf8", "replace")); print("   regular files:", len(fs), fs[-4:])
-s, h, b = get("/he/radar_satellite"); T = json.loads(b)["data"]["types"]
-print("json tail", [(e["file_name"].split("/")[-1], e["created"]) for e in T["IMSRadar"][-4:]], T["radar"][-1]["file_name"][-16:])
+B = "/themes/imst/app/shared/radar-satellite/radar-satellite"
+page = get("/he/RadarSatellite", "Mozilla/5.0")[2].decode("utf8", "replace")
+js = "".join(get(B + f, "Mozilla/5.0")[2].decode("utf8", "replace") for f in (".controller.js",))
+urls = sorted(set(re.findall(r"[\w/.-]+[.]html", page + js))); print("templates", urls)
+print("lang bits", [m for m in re.findall(r"radar[\w.]*status[\w.]*", page + js)][:20])
+for u in [u for u in urls if "adar" in u][:5]:
+    u = u if u.startswith("/") else "/" + u
+    s, h, b = get(u, "Mozilla/5.0"); t = b.decode("utf8", "replace"); print(u, s, len(b))
+    for m in re.finditer(r"status", t): print("   ", re.sub(r"\s+", " ", t[max(0, m.start()-120):m.end()+300]))
+for m in re.finditer(r"no_data_status|get_message|status_message|return ims.radar_status", js): print("js:", re.sub(r"\s+", " ", js[max(0, m.start()-700):m.end()+300])); break
+j = json.loads(get("/he/radar_satellite_frames/radar")[2])["data"]["products"]
+for k, v in j.items(): print(k, len(v), "forecast frames:", sum(bool(f.get("forecast")) for f in v), "statuses", sorted({str(f.get("status")) for f in v}), "last", v[-1])
+for lang in ("he",):
+    s, h, b = get(f"/{lang}/radar_status"); print("radar_status", s, b[:300].decode("utf8", "replace"))
+for w in ("אין נתוני", "תקלה", "תחזוקה", "אינו פעיל", "לא זמין", "אין משקעים", "גשם משמעותי"):
+    for m in list(re.finditer(w, page))[:3]: print("text", w, "|", re.sub(r"\s+", " ", page[max(0, m.start()-160):m.end()+160]))
