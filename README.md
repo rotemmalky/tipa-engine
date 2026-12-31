@@ -49,6 +49,8 @@ IMS lists only the last two hours of images, so an image that is not saved in ti
 
 The engine measures how the rain moved over the last four images, moves the latest image along that motion, and gives every point a chance and an intensity for each of the next 12 five-minute steps. If images are missing it uses those it has, and with a single image it reports only the measurement.
 
+When the regular radar is down, the app can show the latest rain measured by the combined radar instead, without a forecast or alerts.
+
 The engine exists twice: in Python for experiments, and in Kotlin for the phone. An automated test checks that both give the same forecast.
 
 `python -m engine.run --out out` writes one forecast as files. Read `latest.json` first; it names the other two. The [`live`](../../releases/tag/live) release holds a sample that is updated only by hand, so do not rely on it for current weather.
@@ -109,6 +111,7 @@ python -m engine.run --out out   # one forecast, written to a folder
 | [`engine/radar.py`](engine/radar.py) | Turns image colors into mm/h, using the official IMS scale |
 | [`engine/motion.py`](engine/motion.py) | Measures how the rain moves and carries it forward |
 | [`engine/forecast.py`](engine/forecast.py) | Chance and intensity for the next hour |
+| [`engine/combined.py`](engine/combined.py) | Reads the combined radar and removes interference |
 | [`engine/amount.py`](engine/amount.py) | First intensity correction, from the combined radar |
 | [`engine/run.py`](engine/run.py) | Downloads the latest images and writes a forecast |
 | [`phone/Nowcast.kt`](phone/Nowcast.kt) | The same engine in Kotlin, for the app |
