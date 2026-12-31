@@ -90,6 +90,10 @@ def report(gh, stale, gaps, problems):
     elif not stale:
         for issue in open_now:
             gh.close_issue(issue["number"], "Collection is working again.")
+    # While IMS keeps publishing broken files the same gap only grows, so it is
+    # reported once, by where it starts.
+    known = "\n".join(i["body"] or "" for i in gh.open_issues(GAP)) if gaps else ""
+    gaps = [g for g in gaps if g.split(" to ")[0] not in known]
     if gaps:
         gh.open_issue("Possible gap in the radar archive", "\n".join(f"- {g}" for g in gaps), GAP)
 
