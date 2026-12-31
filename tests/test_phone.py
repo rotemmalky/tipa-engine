@@ -10,7 +10,7 @@ if not shutil.which("kotlinc"):
     pytest.skip("needs the Kotlin compiler", allow_module_level=True)
 from PIL import Image
 
-from engine import forecast, radar
+from engine import combined, forecast, radar
 
 
 @pytest.fixture(scope="module")
@@ -39,6 +39,11 @@ def picture(k):
     return px
 
 
+def write_argb(path, px):
+    r, g, b, a = (px[..., i].astype(">u4") for i in range(4))
+    path.write_bytes(np.array(px.shape[1::-1], ">i4").tobytes() + (a << 24 | r << 16 | g << 8 | b).astype(">u4").tobytes())
+
+
 def check(jar, folder, pictures):
     """pictures: RGBA arrays or None. Returns what kotlin printed."""
     names, slots = [], []
@@ -46,21 +51,38 @@ def check(jar, folder, pictures):
         if px is None:
             names.append("-"), slots.append(None)
             continue
-        r, g, b, a = (px[..., i].astype(">u4") for i in range(4))
-        data = np.array(px.shape[1::-1], ">i4").tobytes() + (a << 24 | r << 16 | g << 8 | b).astype(">u4").tobytes()
-        (folder / f"{k}.argb").write_bytes(data)
+        write_argb(folder / f"{k}.argb", px)
         png = io.BytesIO()
         Image.fromarray(px).save(png, "PNG")
         names.append(f"{k}.argb"), slots.append(radar.encode(radar.to_grid(radar.decode(png.getvalue()))))
     said = subprocess.run(["java", "-Xmx192m", "-cp", jar, "CompareKt", folder, *names], check=True,
                           capture_output=True, text=True).stdout
-    for name, want in zip(("last", "forecast", "map"), (slots[-1], *forecast.layers(slots))):
+    same(folder, zip(("last", "forecast", "map"), (slots[-1], *forecast.layers(slots))))
+    return said
+
+
+def same(folder, pairs):
+    for name, want in pairs:
         got = np.frombuffer((folder / f"{name}.bin").read_bytes(), np.uint8).reshape(want.shape)
         assert ((got == 255) == (want == 255)).all(), name
         gap = np.abs(got.astype(int) - want)
         # Rounding may move a value by one code, and rain at the very threshold may turn on or off.
         assert (gap > 1).mean() < 1e-5 and (gap > 0).mean() < 1e-3, (name, (gap > 0).mean(), gap.max())
-    return said
+
+
+def combined_bytes(px):
+    png = io.BytesIO()
+    Image.fromarray(px).save(png, "PNG")
+    return radar.encode(combined.to_grid(radar.decode(png.getvalue())))
+
+
+def test_same_combined_picture(jar, tmp_path):
+    before, now = (np.pad(picture(k), ((91, 91), (91, 91), (0, 0))) for k in (0, 2))
+    now[900:904, 300:700] = 255, 168, 0, 255  # a spoke
+    write_argb(tmp_path / "now", now), write_argb(tmp_path / "before", before)
+    subprocess.run(["java", "-cp", jar, "CompareKt", tmp_path, "combined", "now", "before"], check=True)
+    a, b = combined_bytes(now), combined_bytes(before)
+    same(tmp_path, [("combined", a), ("clean", combined.clean(a, b))])
 
 
 @pytest.mark.parametrize("missing", [(), (5,), (3, 4), (0, 1, 2, 3, 4, 5)])

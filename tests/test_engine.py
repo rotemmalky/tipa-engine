@@ -9,8 +9,8 @@ import pytest
 pytest.importorskip("numpy")
 from PIL import Image
 
-from engine import forecast, motion, radar, run
-from engine.amount import correct
+from engine import combined, forecast, motion, radar, run
+from engine.amount import correct, uncorrect
 
 
 @pytest.mark.parametrize("mm,colour", [(m, c) for m, c in radar.SCALE])
@@ -93,3 +93,27 @@ def test_correction_keeps_dry_dry_and_never_reverses_the_order():
     mm = np.array([0, 0.05, 0.1, 0.15, 0.5, 1, 5, 50, 200])
     out = correct(mm)
     assert out[0] == 0 and out[1] < 0.1 and (np.diff(out) >= 0).all() and out.max() <= 151
+
+
+def test_combined_picture_lands_on_the_same_place_with_the_same_rain():
+    px = np.zeros((1122, 1122), np.float32)
+    px[559:563, 559:563] = 1.0  # at the radar: 1 mm in 10 minutes
+    grid = combined.to_grid(px)
+    row, col = np.argwhere(grid > 0).mean(0)
+    want = radar.cell(32.007 + 2.4 / 111.2, 34.814)
+    assert abs(row - want[0]) < 1 and abs(col - want[1]) < 1
+    assert correct(grid).max() == pytest.approx(6, rel=0.01)
+
+
+def test_clean_drops_only_rain_from_nowhere():
+    before, now = np.zeros((2, 576, 576), np.uint8)
+    before[100:110, 100:110] = 9
+    now[104:114, 104:114] = 9  # moved a little
+    now[300, 200:400] = 99  # a spoke
+    out = combined.clean(now, before)
+    assert (out[300] == 0).all() and (out[104:114, 104:114] == 9).all()
+
+
+def test_uncorrect_undoes_correct():
+    mm = np.array([0, 0.1, 0.3, 1, 5, 25], np.float32)
+    assert uncorrect(correct(mm)) == pytest.approx(mm, rel=0.01)

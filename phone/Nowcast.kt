@@ -104,6 +104,84 @@ object Nowcast {
         if (to > edge && cell + 1 < SIZE) add(cell + 1, to - edge)
     }
 
+    // ---- The combined radar, for when the regular one is down
+
+    /** Width and height of the combined picture. */
+    const val COMBINED = 1122
+    private const val REACH_CLEAN = 10
+
+    /**
+     * One combined radar picture to the same bytes as [decode]. Show it with its age, and only after [clean].
+     * It is not good enough for a forecast or an alert; see engine/combined.py.
+     */
+    fun decodeCombined(argb: IntArray, width: Int, height: Int): ByteArray {
+        require(width == COMBINED && height == COMBINED && argb.size >= width * height) { "unexpected picture size" }
+        val known = HashMap<Int, Float>()
+        fun mm(row: Int, col: Int): Double {
+            val p = argb[row * width + col]
+            return if (p ushr 24 < 128) 0.0 else known.getOrPut(p and 0xFFFFFF) { rate(p and 0xFFFFFF) }.toDouble()
+        }
+        val lat0 = Math.toRadians(32.007)
+        val lon0 = Math.toRadians(34.814)
+        val top = asinh(tan(Math.toRadians(NORTH)))
+        val bottom = asinh(tan(Math.toRadians(SOUTH)))
+        val out = ByteArray(SIZE * SIZE)
+        for (r in 0 until SIZE) {
+            val lat = atan(sinh(top + (bottom - top) * (r + 0.5) / SIZE))
+            for (c in 0 until SIZE) {
+                val d = Math.toRadians(WEST + (EAST - WEST) * (c + 0.5) / SIZE) - lon0
+                val far = acos((sin(lat0) * sin(lat) + cos(lat0) * cos(lat) * cos(d)).coerceIn(-1.0, 1.0))
+                val k = 6371.0 * far / max(sin(far), 1e-9) / 0.5
+                val x = k * cos(lat) * sin(d)
+                val y = k * (cos(lat0) * sin(lat) - sin(lat0) * cos(lat) * cos(d)) - 2.4 / 0.5
+                val row = floor(COMBINED / 2 - y + 0.5).toInt() - 1
+                val col = floor(COMBINED / 2 + x + 0.5).toInt() - 1
+                if (row < 0 || col < 0 || row >= COMBINED - 1 || col >= COMBINED - 1) continue
+                val mean = (mm(row, col) + mm(row, col + 1) + mm(row + 1, col) + mm(row + 1, col + 1)) / 4
+                // The values are mm in 10 minutes; store what the regular radar would show for that rain.
+                if (mean > 0) out[r * SIZE + c] = code(bend((mean * 6).toFloat(), REAL, SEEN))
+            }
+        }
+        return out
+    }
+
+    /**
+     * Drop rain that came from nowhere: patches mostly far from any rain in the combined picture 10 minutes earlier.
+     * This removes the long spokes that interference draws. Without the earlier picture, do not show the later one.
+     */
+    fun clean(now: ByteArray, before: ByteArray): ByteArray {
+        val near = BooleanArray(SIZE * SIZE)
+        val run = IntArray(SIZE + 1)
+        for (y in 0 until SIZE) {
+            for (x in 0 until SIZE) run[x + 1] = run[x] + if (before[y * SIZE + x] != 0.toByte()) 1 else 0
+            if (run[SIZE] == 0) continue
+            for (to in max(0, y - REACH_CLEAN)..min(SIZE - 1, y + REACH_CLEAN)) {
+                val w = sqrt((REACH_CLEAN * REACH_CLEAN - (to - y) * (to - y)).toDouble()).toInt()
+                for (x in 0 until SIZE) if (run[min(SIZE, x + w + 1)] > run[max(0, x - w)]) near[to * SIZE + x] = true
+            }
+        }
+        val out = now.copyOf()
+        val todo = BooleanArray(now.size) { now[it] != 0.toByte() }
+        val patch = IntArray(now.size)
+        for (start in now.indices) {
+            if (!todo[start]) continue
+            todo[start] = false
+            patch[0] = start
+            var size = 1
+            var at = 0
+            var close = 0
+            while (at < size) {
+                val c = patch[at++]
+                if (near[c]) close++
+                for (i in max(0, c / SIZE - 1)..min(SIZE - 1, c / SIZE + 1))
+                    for (j in max(0, c % SIZE - 1)..min(SIZE - 1, c % SIZE + 1))
+                        if (todo[i * SIZE + j]) { todo[i * SIZE + j] = false; patch[size++] = i * SIZE + j }
+            }
+            if (close * 2 < size) for (k in 0 until size) out[patch[k]] = 0
+        }
+        return out
+    }
+
     private fun code(mm: Float): Byte =
         if (mm < WET) 0 else min(round(40 * log10(max(mm / 0.1, 1.0))) + 1, 254.0).toInt().toByte()
 
@@ -114,12 +192,15 @@ object Nowcast {
     private val SEEN = doubleArrayOf(0.1, 0.2, 0.35, 0.7, 1.0, 2.4, 4.5, 30.0).also { a -> for (i in a.indices) a[i] = ln(a[i]) }
     private val REAL = doubleArrayOf(0.1, 0.45, 1.1, 3.3, 5.5, 13.5, 30.0, 150.0).also { a -> for (i in a.indices) a[i] = ln(a[i]) }
 
-    private fun correct(mm: Float): Float {
+    private fun correct(mm: Float) = bend(mm, SEEN, REAL)
+
+    /** Straight lines between the points of a table, in logarithms. Below the table nothing changes. */
+    private fun bend(mm: Float, from: DoubleArray, to: DoubleArray): Float {
         if (mm < WET) return mm
-        val x = ln(mm.toDouble()).coerceIn(SEEN.first(), SEEN.last())
+        val x = ln(mm.toDouble()).coerceIn(from.first(), from.last())
         var i = 0
-        while (i < SEEN.size - 2 && x >= SEEN[i + 1]) i++
-        return exp(REAL[i] + (x - SEEN[i]) / (SEEN[i + 1] - SEEN[i]) * (REAL[i + 1] - REAL[i])).toFloat()
+        while (i < from.size - 2 && x >= from[i + 1]) i++
+        return exp(to[i] + (x - from[i]) / (from[i + 1] - from[i]) * (to[i + 1] - to[i])).toFloat()
     }
 
     // ---- Motion

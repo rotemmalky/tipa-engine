@@ -12,3 +12,9 @@ REAL = 0.1, 0.45, 1.1, 3.3, 5.5, 13.5, 30.0, 150.0  # mm/h, combined radar
 def correct(mm):
     fixed = np.exp(np.interp(np.log(np.maximum(mm, SEEN[0])), np.log(SEEN), np.log(REAL)))
     return np.where(mm < SEEN[0], mm, fixed).astype(np.float32)
+
+
+def uncorrect(mm):
+    """The other way: what the regular radar would show for this much rain."""
+    seen = np.exp(np.interp(np.log(np.maximum(mm, REAL[0])), np.log(REAL), np.log(SEEN)))
+    return np.where(mm < REAL[0], mm, seen).astype(np.float32)

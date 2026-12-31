@@ -5,6 +5,18 @@ import tipa.nowcast.Nowcast
 /** Reads pictures (size, then ARGB) and a list of slots, writes what the phone would compute. */
 fun main(args: Array<String>) {
     val dir = File(args[0])
+    if (args[1] == "combined") {
+        val (now, before) = args.drop(2).map { name ->
+            DataInputStream(File(dir, name).inputStream().buffered()).use { s ->
+                val w = s.readInt()
+                val h = s.readInt()
+                Nowcast.decodeCombined(IntArray(w * h) { s.readInt() }, w, h)
+            }
+        }
+        File(dir, "combined.bin").writeBytes(now)
+        File(dir, "clean.bin").writeBytes(Nowcast.clean(now, before))
+        return
+    }
     val slots = args.drop(1).map { name ->
         if (name == "-") null else DataInputStream(File(dir, name).inputStream().buffered()).use { s ->
             val w = s.readInt()
