@@ -102,13 +102,21 @@ def sample(field, y, x):
     return (f[i, j] * (1 - u) + f[i, j + 1] * u) * (1 - v) + (f[i + 1, j] * (1 - u) + f[i + 1, j + 1] * u) * v
 
 
-def carry(mm, v, steps):
-    """Move the picture along the motion: every cell looks back to where its rain comes from."""
+def carry(mm, v, steps, seen):
+    """Move the picture along the motion: every cell looks back to where its rain comes from.
+
+    seen: the cells that the radar sees. Returns (rain, known). A cell is unknown from the step in which its rain
+    comes from a place the radar does not see, and stays so.
+    """
     n = mm.shape[0]
     y, x = np.mgrid[:n, :n].astype(float)
-    out = np.empty((steps, n, n), np.float32)
+    out, known = np.empty((steps, n, n), np.float32), np.empty((steps, n, n), bool)
+    ok = seen.copy()
     for k in range(steps):
         cy, cx = np.clip(y, 0, n - 1), np.clip(x, 0, n - 1)
         y, x = y - sample(v[0], cy, cx), x - sample(v[1], cy, cx)
-        out[k] = sample(mm, y, x)
-    return out
+        i, j = np.floor(y + 0.5).astype(int), np.floor(x + 0.5).astype(int)
+        inside = (i >= 0) & (j >= 0) & (i < n) & (j < n)
+        ok &= inside & seen[np.where(inside, i, 0), np.where(inside, j, 0)]
+        out[k], known[k] = np.where(ok, sample(mm, y, x), 0), ok
+    return out, known

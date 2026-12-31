@@ -43,7 +43,7 @@ def peak(field):
 @pytest.mark.parametrize("missing", [(), (5,), (4, 5), (3, 5)])
 def test_rain_moves_on_even_when_pictures_are_missing(missing):
     slots = [None if k in missing else p for k, p in enumerate(moving())]
-    row, col = peak(motion.carry(slots[-1], motion.flow(slots), 12)[5])
+    row, col = peak(motion.carry(slots[-1], motion.flow(slots), 12, np.ones((576, 576), bool))[0][5])
     assert abs(row - 280) <= 1 and abs(col - 248) <= 1
 
 
@@ -65,6 +65,20 @@ def test_one_picture_gives_the_measurement_and_no_forecast():
     grid, maps = forecast.layers([None] * 6 + [radar.encode(blob(280, 280))])
     assert (grid[:, 1:] == 255).all() and grid[0, 0, 140, 140] == 100
     assert (maps[:6] == 255).all() and (maps[7:] == 255).all() and 0 < maps[6, 280, 280] < 255
+
+
+def test_rain_from_beyond_the_edge_is_unknown_not_dry():
+    # A wide band that moves north and reaches the southern edge of the picture. Eilat is 12 km from it.
+    slots = [np.zeros((576, 576), np.float32) for _ in range(7)]
+    for k, s in enumerate(slots):
+        s[540 - 4 * k:, 150:450] = 3 + np.sin(np.arange(300) / 9) + np.cos(np.arange(36 + 4 * k) / 5)[:, None]
+    grid, maps = forecast.layers([radar.encode(s) for s in slots])
+    row, col = radar.cell(29.557, 34.952)
+    eilat = grid[0, :, round(row) // 2, round(col) // 2].tolist()
+    assert min(eilat) >= 80  # rain, and then unknown (255), never dry
+    assert grid[0][grid[0] != 255].max() <= 100
+    assert eilat[-1] == 255 and maps[-1, round(row), round(col)] == 255
+    assert (grid[0, :, 100, 144] == 0).all()  # far from the edge nothing changes
 
 
 def test_build_writes_latest_last():

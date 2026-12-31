@@ -364,29 +364,42 @@ object Nowcast {
 
     // ---- Forecast
 
-    /** 0..1 around each cell: the share of rain in a circle that grows with the step. */
-    private fun chance(field: FloatArray, step: Int): FloatArray {
+    /** 0..1 around each cell: the share of rain among the [known] cells in a circle that grows with the step. */
+    private fun chance(field: FloatArray, known: BooleanArray, step: Int): FloatArray {
         val r = 1.5 + 0.5 * step
         val reach = r.toInt()
         val run = IntArray(SIZE * (SIZE + 1))
-        for (y in 0 until SIZE) for (x in 0 until SIZE)
+        val runKnown = IntArray(run.size)
+        for (y in 0 until SIZE) for (x in 0 until SIZE) {
             run[y * (SIZE + 1) + x + 1] = run[y * (SIZE + 1) + x] + if (field[y * SIZE + x] >= WET) 1 else 0
+            runKnown[y * (SIZE + 1) + x + 1] = runKnown[y * (SIZE + 1) + x] + if (known[y * SIZE + x]) 1 else 0
+        }
         val total = IntArray(SIZE * SIZE)
-        var cells = 0
+        val cells = IntArray(SIZE * SIZE)
         for (dy in -reach..reach) {
             val w = sqrt(r * r - dy * dy).toInt()
-            cells += 2 * w + 1
             for (y in max(0, -dy) until min(SIZE, SIZE - dy)) {
                 val from = (y + dy) * (SIZE + 1)
-                for (x in 0 until SIZE) total[y * SIZE + x] += run[from + min(x + w + 1, SIZE)] - run[from + max(x - w, 0)]
+                for (x in 0 until SIZE) {
+                    val a = from + max(x - w, 0)
+                    val b = from + min(x + w + 1, SIZE)
+                    total[y * SIZE + x] += run[b] - run[a]
+                    cells[y * SIZE + x] += runKnown[b] - runKnown[a]
+                }
             }
         }
-        return FloatArray(total.size) { (total[it].toDouble() / cells).toFloat() }
+        return FloatArray(total.size) { (total[it].toDouble() / max(cells[it], 1)).toFloat() }
     }
 
-    private fun half(a: FloatArray) = FloatArray(HALF * HALF) {
+    private val SQUARE = intArrayOf(0, 1, SIZE, SIZE + 1)
+
+    /** Average of the known cells of every 2 x 2. */
+    private fun half(a: FloatArray, known: BooleanArray) = FloatArray(HALF * HALF) {
         val c = it / HALF * 2 * SIZE + it % HALF * 2
-        (a[c] + a[c + 1] + a[c + SIZE] + a[c + SIZE + 1]) / 4
+        var sum = 0f
+        var n = 0
+        for (d in SQUARE) if (known[c + d]) { sum += a[c + d]; n++ }
+        if (n == 0) 0f else sum / n
     }
 
     /** Cells the radar never sees. They must be shown as unknown, not as dry. */
@@ -401,7 +414,8 @@ object Nowcast {
 
     /**
      * The next hour, from [PAST] decoded pictures 5 minutes apart, oldest first, null where one is missing.
-     * The last one must be there. With one picture only, there is a measurement and no forecast.
+     * The last one must be there. A place whose rain comes from where the radar does not see is [NO_DATA] from that
+     * step on, not dry. With one picture only, there is a measurement and no forecast.
      * Returns null if [stop] became true. Needs up to about 50 MB while it runs.
      */
     fun forecast(slots: List<ByteArray?>, stop: () -> Boolean = { false }): Result? {
@@ -413,13 +427,13 @@ object Nowcast {
         for ((k, slot) in slots.withIndex()) if (slot != null)
             for (c in slot.indices) if (!away[c]) map[k * SIZE * SIZE + c] = fixed[slot[c].toInt() and 255]
 
-        fun write(step: Int, p: FloatArray, mm: FloatArray) {
+        fun write(step: Int, p: FloatArray, mm: FloatArray, known: BooleanArray) {
             val at = step * HALF * HALF
             for (c in p.indices) {
                 val big = c / HALF * 2 * SIZE + c % HALF * 2
-                var out = 0
-                for (d in intArrayOf(0, 1, SIZE, SIZE + 1)) if (away[big + d]) out++
-                if (out > 2) continue
+                var n = 0
+                for (d in SQUARE) if (known[big + d]) n++
+                if (n < 2) continue
                 grid[at + c] = round(100.0 * p[c]).toInt().toByte()
                 // Where rain is likely but the moved picture is dry, use the light rain around it.
                 val rain = if (p[c] >= 0.4f && mm[c] < WET) WET else mm[c]
@@ -429,7 +443,8 @@ object Nowcast {
 
         val back = slots.takeLast(BACK + 1).map { s -> s?.let { FloatArray(it.size) { c -> VALUE[it[c].toInt() and 255] } } }
         val now = back.last()!!
-        write(0, half(FloatArray(now.size) { if (now[it] >= WET) 1f else 0f }), half(now))
+        val known = BooleanArray(now.size) { !away[it] }
+        write(0, half(FloatArray(now.size) { if (now[it] >= WET) 1f else 0f }, known), half(now, known), known)
         val v = flow(back, stop)
         if (stop()) return null
         if (v == null) return Result(grid, map)
@@ -444,10 +459,13 @@ object Nowcast {
                 val x = xs[c].coerceIn(0.0, SIZE - 1.0)
                 ys[c] -= sample(y, x) { v[0][it] }
                 xs[c] -= sample(y, x) { v[1][it] }
-                moved[c] = sample(ys[c], xs[c]) { now[it].toDouble() }.toFloat()
-                if (!away[c]) map[(PAST + step) * SIZE * SIZE + c] = code(correct(moved[c]))
+                val i = floor(ys[c] + 0.5).toInt()
+                val j = floor(xs[c] + 0.5).toInt()
+                if (known[c] && (i < 0 || j < 0 || i >= SIZE || j >= SIZE || away[i * SIZE + j])) known[c] = false
+                moved[c] = if (known[c]) sample(ys[c], xs[c]) { now[it].toDouble() }.toFloat() else 0f
+                if (known[c]) map[(PAST + step) * SIZE * SIZE + c] = code(correct(moved[c]))
             }
-            write(step + 1, half(chance(moved, step)), half(moved))
+            write(step + 1, half(chance(moved, known, step), known), half(moved, known), known)
         }
         return Result(grid, map)
     }

@@ -53,7 +53,8 @@ def load(out):
 
 def advect(out):
     mm, _, _, _, origins = load(out)
-    res = [motion.carry(mm[i], motion.flow(list(mm[i - 3:i + 1])), LEADS).astype(np.float16) for i in origins]
+    seen = np.ones(mm.shape[1:], bool)
+    res = [motion.carry(mm[i], motion.flow(list(mm[i - 3:i + 1])), LEADS, seen)[0].astype(np.float16) for i in origins]
     np.savez_compressed(f"{out}/advect.npz", origins=origins, mm=np.stack(res))
     print(len(origins), "forecasts")
 
