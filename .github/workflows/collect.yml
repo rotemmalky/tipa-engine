@@ -1,9 +1,9 @@
 name: Collect radar
 # IMS lists about two hours of images and every run saves all that is missing,
-# so one short run an hour is enough. The extra ones cover for skipped runs.
+# so one short run an hour is enough. GitHub skips most slots, hence the extra ones.
 on:
   schedule:
-    - cron: "7,27,47 * * * *"
+    - cron: "3-59/10 * * * *"
   workflow_dispatch:
 permissions:
   contents: write # releases
