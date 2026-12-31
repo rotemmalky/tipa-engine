@@ -113,6 +113,7 @@ python -m engine.run --out out   # one forecast, written to a folder
 | [`engine/run.py`](engine/run.py) | Downloads the latest images and writes a forecast |
 | [`phone/Nowcast.kt`](phone/Nowcast.kt) | The same engine in Kotlin, for the app |
 | [`lab/`](lab) | Accuracy experiments on the archive |
+| [`timer/worker.js`](timer/worker.js) | Optional Cloudflare Worker that starts the collector on time |
 | [`tests/`](tests) | Automated tests, run on every push to `main` and every pull request |
 
 ## Data source

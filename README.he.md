@@ -125,6 +125,7 @@ python -m engine.run --out out   # one forecast, written to a folder
 | [`engine/run.py`](engine/run.py) | הורדת התמונות האחרונות וכתיבת תחזית |
 | [`phone/Nowcast.kt`](phone/Nowcast.kt) | אותו מנוע ב-Kotlin, בשביל האפליקציה |
 | [`lab/`](lab) | ניסויי דיוק על הארכיון |
+| [`timer/worker.js`](timer/worker.js) | טיימר חיצוני, לא חובה: Cloudflare Worker שמפעיל את האיסוף בזמן |
 | [`tests/`](tests) | בדיקות אוטומטיות, רצות על כל עדכון של main ועל כל pull request |
 
 ## מקור הנתונים
