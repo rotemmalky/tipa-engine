@@ -102,6 +102,15 @@ def test_gap_when_list_does_not_reach_last_image():
     assert len(gaps) == 1 and "regular" in gaps[0]
 
 
+def test_growing_gap_is_reported_once():
+    gh = FakeGitHub()
+    go(gh, FULL)
+    for hour in (13, 14):
+        go(gh, listing([f"20261229{hour}00"], ["202612291040"]), NOW + timedelta(hours=hour - 10),
+           download=lambda i: (_ for _ in ()).throw(ims.SourceError("2 bytes")))
+    assert len([i for i in gh.issues if i["label"] == collect.GAP]) == 1
+
+
 def test_one_issue_while_stuck_and_closed_on_recovery():
     gh = FakeGitHub()
     go(gh, FULL)
