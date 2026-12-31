@@ -54,10 +54,13 @@ def run(gh, now, get_list=lambda: ims.fetch(ims.LIST_URL), download=ims.download
         if last and oldest and ims.to_utc(oldest) - ims.to_utc(last) > timedelta(minutes=step):
             gaps.append(f"{label} radar: {local(ims.to_utc(last))} to {local(ims.to_utc(oldest))}")
 
-    saved = 0
+    saved, down = 0, {}
     releases = {}
     for img in images:
         if img.asset in known:
+            continue
+        if img.status != "0":
+            down[img.status] = down.get(img.status, 0) + 1
             continue
         try:
             data = download(img)
@@ -71,6 +74,9 @@ def run(gh, now, get_list=lambda: ims.fetch(ims.LIST_URL), download=ims.download
             gh.upload(release["id"], img.asset, f"published {img.created} UTC", data)
             saved += 1
         known.add(img.asset)
+
+    for status, count in down.items():
+        problems.append(f"IMS lists {count} regular scans without a picture: {ims.STATUS.get(status, 'status ' + status)}")
 
     stale = []
     for kind, (label, _) in ims.KINDS.items():

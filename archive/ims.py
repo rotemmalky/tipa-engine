@@ -25,6 +25,11 @@ PATH = re.compile(
 )
 
 
+# IMS writes the radar's status as the last digit of a regular image's name.
+# Only 0 is a picture. The words are those of the official radar page.
+STATUS = {"1": "no significant weather", "2": "down for maintenance", "3": "down, technical fault"}
+
+
 class SourceError(Exception):
     pass
 
@@ -43,6 +48,11 @@ class Image:
     def asset(self):
         # The id keeps names unique when the clock goes back in autumn.
         return f"{self.stem}__{self.id}.{self.ext}"
+
+    @property
+    def status(self):
+        parts = self.stem.split("_")
+        return parts[2] if len(parts) > 2 else "0"
 
     @property
     def day(self):

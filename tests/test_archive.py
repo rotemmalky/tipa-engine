@@ -102,6 +102,14 @@ def test_gap_when_list_does_not_reach_last_image():
     assert len(gaps) == 1 and "regular" in gaps[0]
 
 
+def test_scans_marked_down_are_not_downloaded():
+    gh = FakeGitHub()
+    raw = FULL.replace(b"1035_0.png", b"1035_2.png")
+    saved, _, _, problems = go(gh, raw)
+    assert saved == 4
+    assert problems == ["IMS lists 1 regular scans without a picture: down for maintenance"]
+
+
 def test_growing_gap_is_reported_once():
     gh = FakeGitHub()
     go(gh, FULL)
