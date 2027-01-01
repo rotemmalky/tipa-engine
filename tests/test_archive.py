@@ -239,3 +239,24 @@ def test_only_reads_are_repeated(monkeypatch):
         with pytest.raises(TimeoutError):
             github.GitHub("a/b", "t").call(method, "/x")
     assert calls == ["GET"] * 3 + ["POST"]
+
+
+@pytest.mark.parametrize("code, fails", [(503, False), (403, True)])
+def test_only_a_lasting_github_error_fails_the_run(monkeypatch, code, fails):
+    def broken(gh, now):
+        raise http_error(code)
+    monkeypatch.setattr(collect, "run", broken)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "a/b")
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    if fails:
+        with pytest.raises(urllib.error.HTTPError):
+            collect.main()
+    else:
+        assert not collect.main()
+
+
+def test_one_missed_run_opens_no_issue():
+    gh = FakeGitHub()
+    go(gh, FULL)
+    assert go(gh, b"<html>", NOW + timedelta(minutes=85))[1] == []
+    assert gh.issues == []

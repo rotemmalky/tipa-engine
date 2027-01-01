@@ -6,7 +6,8 @@ from datetime import datetime, timedelta, timezone
 from . import ims
 from .github import GitHub, temporary
 
-STALE = timedelta(minutes=60)
+# IMS lists the last two hours, so one failed run loses nothing and is not reported.
+STALE = timedelta(minutes=110)
 NO_PICTURE = "no-picture_"  # name prefix of the note kept for a scan that IMS marked down
 STUCK, GAP = "archive-stuck", "archive-gap"
 
@@ -121,7 +122,14 @@ def report(gh, stale, gaps, problems):
 
 def main():
     gh = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
-    saved, stale, gaps, problems = run(gh, datetime.now(timezone.utc))
+    try:
+        saved, stale, gaps, problems = run(gh, datetime.now(timezone.utc))
+    except OSError as e:
+        if not temporary(e):
+            raise
+        # The next run catches up. If it cannot, it reports the gap.
+        print(f"GitHub is not answering, left for the next run: {e}")
+        return
     lines = [f"Saved {saved} new images."] + stale + gaps + problems
     print("\n".join(lines))
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
