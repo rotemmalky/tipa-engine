@@ -4,7 +4,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from . import ims
-from .github import GitHub
+from .github import GitHub, temporary
 
 STALE = timedelta(minutes=60)
 NO_PICTURE = "no-picture_"  # name prefix of the note kept for a scan that IMS marked down
@@ -55,7 +55,7 @@ def run(gh, now, get_list=lambda: ims.fetch(ims.LIST_URL), download=ims.download
         if last and oldest and ims.to_utc(oldest) - ims.to_utc(last) > timedelta(minutes=step):
             gaps.append(f"{label} radar: {local(ims.to_utc(last))} to {local(ims.to_utc(oldest))}")
 
-    saved, down = 0, {}
+    saved, down, cut = 0, {}, 0
     releases = {}
     for img in images:
         if img.asset in known:
@@ -75,7 +75,18 @@ def run(gh, now, get_list=lambda: ims.fetch(ims.LIST_URL), download=ims.download
             releases[img.day] = before.get(img.day) or stored(gh, [img.day], create=True)[img.day]
         release, assets = releases[img.day]
         if name not in assets and name not in known:
-            gh.upload(release["id"], name, f"published {img.created} UTC", data)
+            try:
+                gh.upload(release["id"], name, f"published {img.created} UTC", data)
+            except OSError as e:
+                # IMS keeps the image for two hours and the next run tries again. If it
+                # goes on, the archive gets stale and that opens an issue.
+                if not temporary(e):
+                    raise
+                problems.append(f"{name}: GitHub did not accept the upload: {e}")
+                cut += 1
+                if cut == 3:
+                    break
+                continue
             saved += img.status == "0"
         known.add(name)
 

@@ -1,11 +1,12 @@
 import json
 import struct
+import urllib.error
 import zlib
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from archive import collect, ims, report
+from archive import collect, github, ims, report
 
 NOW = datetime(2026, 12, 29, 8, 42, tzinfo=timezone.utc)
 
@@ -198,3 +199,43 @@ def test_hours_before_the_first_image_do_not_count():
     now = report.FIRST + timedelta(minutes=5)
     lost = report.check([], report.FIRST - timedelta(hours=5), now, now + timedelta(hours=3))["IMSRadar"][1]["lost"]
     assert lost == [report.FIRST, now]
+
+
+def http_error(code):
+    return urllib.error.HTTPError("https://api.github.com", code, "x", {}, None)
+
+
+@pytest.mark.parametrize("error", [TimeoutError("timed out"), http_error(502)])
+def test_upload_that_fails_once_is_left_for_the_next_run(error):
+    gh, real = FakeGitHub(), FakeGitHub.upload
+    def flaky(rid, name, *a):
+        if "1030_0" in name:
+            raise error
+        real(gh, rid, name, *a)
+    gh.upload = flaky
+    saved, _, _, problems = go(gh, FULL)
+    assert (saved, len(problems)) == (4, 1)
+    del gh.upload
+    assert go(gh, FULL)[0] == 1
+
+
+def test_refused_upload_still_fails_the_run():
+    gh = FakeGitHub()
+    def refuse(*a):
+        raise http_error(403)
+    gh.upload = refuse
+    with pytest.raises(urllib.error.HTTPError):
+        go(gh, FULL)
+
+
+def test_only_reads_are_repeated(monkeypatch):
+    calls = []
+    def slow(req, timeout):
+        calls.append(req.method)
+        raise TimeoutError
+    monkeypatch.setattr(github.urllib.request, "urlopen", slow)
+    monkeypatch.setattr(github.time, "sleep", lambda s: None)
+    for method in ("GET", "POST"):
+        with pytest.raises(TimeoutError):
+            github.GitHub("a/b", "t").call(method, "/x")
+    assert calls == ["GET"] * 3 + ["POST"]

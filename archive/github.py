@@ -1,8 +1,14 @@
 """The few GitHub REST calls the archive needs. Standard library only."""
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+
+def temporary(error):
+    """A timeout, a broken connection or a fault on GitHub's side. Trying again can help."""
+    return not isinstance(error, urllib.error.HTTPError) or error.code >= 500
 
 
 class GitHub:
@@ -23,9 +29,17 @@ class GitHub:
                 "User-Agent": "radar-archive/1.0",
             },
         )
-        with urllib.request.urlopen(req, timeout=60) as r:
-            raw = r.read()
-        return json.loads(raw) if raw else None
+        # Only reading is safe to repeat: a write that timed out may have worked.
+        tries = 3 if method == "GET" else 1
+        for left in reversed(range(tries)):
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    raw = r.read()
+                return json.loads(raw) if raw else None
+            except OSError as e:  # HTTPError, URLError and timeouts are OSError
+                if not left or not temporary(e):
+                    raise
+                time.sleep(5)
 
     def release(self, day, create=False):
         """The release of one day, or None."""
