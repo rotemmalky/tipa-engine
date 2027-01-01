@@ -7,6 +7,7 @@ from . import ims
 from .github import GitHub
 
 STALE = timedelta(minutes=60)
+NO_PICTURE = "no-picture_"  # name prefix of the note kept for a scan that IMS marked down
 STUCK, GAP = "archive-stuck", "archive-gap"
 
 
@@ -61,19 +62,22 @@ def run(gh, now, get_list=lambda: ims.fetch(ims.LIST_URL), download=ims.download
             continue
         if img.status != "0":
             down[img.status] = down.get(img.status, 0) + 1
-            continue
-        try:
-            data = download(img)
-        except ims.SourceError as e:
-            problems.append(f"{img.asset}: {e}")
-            continue
+            name = NO_PICTURE + img.asset.rsplit(".", 1)[0] + ".txt"
+            data = ims.STATUS.get(img.status, f"status {img.status}").encode()
+        else:
+            name = img.asset
+            try:
+                data = download(img)
+            except ims.SourceError as e:
+                problems.append(f"{img.asset}: {e}")
+                continue
         if img.day not in releases:
             releases[img.day] = before.get(img.day) or stored(gh, [img.day], create=True)[img.day]
         release, assets = releases[img.day]
-        if img.asset not in assets:
-            gh.upload(release["id"], img.asset, f"published {img.created} UTC", data)
-            saved += 1
-        known.add(img.asset)
+        if name not in assets and name not in known:
+            gh.upload(release["id"], name, f"published {img.created} UTC", data)
+            saved += img.status == "0"
+        known.add(name)
 
     for status, count in down.items():
         problems.append(f"IMS lists {count} regular scans without a picture: {ims.STATUS.get(status, 'status ' + status)}")

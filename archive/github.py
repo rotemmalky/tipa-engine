@@ -59,7 +59,7 @@ class GitHub:
 
     def upload(self, release_id, name, label, data):
         query = urllib.parse.urlencode({"name": name, "label": label})
-        kind = "image/png" if name.endswith(".png") else "image/gif"
+        kind = {"png": "image/png", "txt": "text/plain"}.get(name.rsplit(".", 1)[-1], "image/gif")
         self.call("POST", f"/releases/{release_id}/assets?{query}", data,
                   base="https://uploads.github.com", content_type=kind)
 

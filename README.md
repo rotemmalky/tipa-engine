@@ -106,7 +106,7 @@ python -m engine.run --out out   # one forecast, written to a folder
 |---|---|
 | [`archive/ims.py`](archive/ims.py) | Reads the IMS list, downloads images and checks them |
 | [`archive/collect.py`](archive/collect.py) | One collection run, from start to finish |
-| [`archive/report.py`](archive/report.py) | Continuity report: which scans are missing |
+| [`archive/report.py`](archive/report.py) | Continuity report: fails only if a published scan was lost |
 | [`archive/github.py`](archive/github.py) | Stores images in releases and reports problems as issues |
 | [`engine/radar.py`](engine/radar.py) | Turns image colors into mm/h, using the official IMS scale |
 | [`engine/motion.py`](engine/motion.py) | Measures how the rain moves and carries it forward |

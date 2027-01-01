@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from archive import collect, ims
+from archive import collect, ims, report
 
 NOW = datetime(2026, 12, 29, 8, 42, tzinfo=timezone.utc)
 
@@ -108,6 +108,9 @@ def test_scans_marked_down_are_not_downloaded():
     saved, _, _, problems = go(gh, raw)
     assert saved == 4
     assert problems == ["IMS lists 1 regular scans without a picture: down for maintenance"]
+    go(gh, raw)  # a second run does not store the note again
+    names = [a["name"] for a in gh.days["2026-12-29"]]
+    assert "no-picture_IMSRadar4GIS_202612291035_2__102.txt" in names
 
 
 def test_growing_gap_is_reported_once():
@@ -158,3 +161,40 @@ def test_missing_scans():
     start = ims.to_utc("202612291000")
     assert ims.missing_scans(["202612291000", "202612291010"], 5, start, start + timedelta(minutes=10)) == [
         ims.to_utc("202612291005")]
+
+
+def continuity(names, now="202701021200"):
+    now = ims.to_utc(now)
+    found = report.check(names, ims.to_utc("202701020955"), ims.to_utc("202701021010"), now)
+    return {why: [collect.local(t)[-5:] for t in times] for why, times in found["IMSRadar"][1].items() if times}
+
+
+def regular(hhmm, number):
+    return f"IMSRadar4GIS_20270102{hhmm}_0__{number}.png"
+
+
+ENDS = [regular("0955", 10), regular("1005", 12), regular("1010", 13)]
+
+
+def test_scan_without_a_missing_number_was_never_published():
+    assert continuity(ENDS + ["radarComposite_202701021000__11.gif"]) == {"unpublished": ["10:00"]}
+
+
+def test_scan_with_a_missing_number_is_lost():
+    assert continuity(ENDS) == {"lost": ["10:00"]}
+
+
+def test_scan_with_a_no_picture_note_is_not_lost():
+    assert continuity(ENDS + ["no-picture_IMSRadar4GIS_202701021000_2__11.txt"]) == {"unpublished": ["10:00"]}
+
+
+def test_recent_scans_are_late_and_old_ones_lost():
+    names = [regular("0955", 10), regular("1000", 11)]
+    assert continuity(names, "202701021020") == {"late": ["10:05", "10:10"]}
+    assert continuity(names) == {"lost": ["10:05", "10:10"]}
+
+
+def test_hours_before_the_first_image_do_not_count():
+    now = report.FIRST + timedelta(minutes=5)
+    lost = report.check([], report.FIRST - timedelta(hours=5), now, now + timedelta(hours=3))["IMSRadar"][1]["lost"]
+    assert lost == [report.FIRST, now]

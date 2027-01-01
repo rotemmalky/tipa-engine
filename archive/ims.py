@@ -168,7 +168,7 @@ def download(img):
 
 def missing_scans(stamps, step, start, end):
     """Scan times between start and end (aware datetimes) that have no image."""
-    have = {to_utc(s) for s in stamps}
+    have = {s if isinstance(s, datetime) else to_utc(s) for s in stamps}
     t = datetime.fromtimestamp(-(-start.timestamp() // (step * 60)) * step * 60, timezone.utc)
     out = []
     while t <= end:

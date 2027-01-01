@@ -118,7 +118,7 @@ python -m engine.run --out out   # one forecast, written to a folder
 |---|---|
 | [`archive/ims.py`](archive/ims.py) | קריאת הרשימה של השירות המטאורולוגי, הורדה ובדיקת שלמות |
 | [`archive/collect.py`](archive/collect.py) | הרצת איסוף אחת, מההתחלה עד הסוף |
-| [`archive/report.py`](archive/report.py) | דוח רציפות: אילו סריקות חסרות |
+| [`archive/report.py`](archive/report.py) | דוח רציפות: נכשל רק אם אבדה סריקה שפורסמה |
 | [`archive/github.py`](archive/github.py) | שמירה ב-Releases ודיווח ב-Issues |
 | [`engine/radar.py`](engine/radar.py) | תרגום צבעי התמונה למ"מ לשעה, לפי הסקאלה הרשמית |
 | [`engine/motion.py`](engine/motion.py) | מדידת התנועה של הגשם והזזה שלו קדימה |
